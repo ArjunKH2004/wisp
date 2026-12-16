@@ -137,22 +137,31 @@ let wake = null;
 async function keepAwake() { try { if ('wakeLock' in navigator && !wake && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (e) {} }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') { if (S && S.state === 'play') keepAwake(); sendLoc(true); } });
 
+/* ================= brand ================= */
+// The WISP mark: a small light, with the fading trail of where it has been. Works in one colour.
+const FLAME = 'M38 6C40 15 50 21 50 33.5A12 12 0 0 1 26 33.5C26 25 33 22 34 15C35.5 19 37 21 38 6Z';
+const LOGO = (size = 44) => `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="wl" cx="50%" cy="68%" r="62%"><stop offset="0" stop-color="#E3F5FF"/><stop offset=".45" stop-color="#9DEBFA"/><stop offset="1" stop-color="#A8F5D2"/></radialGradient></defs><ellipse cx="38" cy="31" rx="20" ry="22" fill="#9DEBFA" opacity=".12"/><path d="${FLAME}" fill="url(#wl)"/><circle cx="20" cy="47" r="3.6" fill="#A8F5D2" opacity=".5"/><circle cx="12.5" cy="53.5" r="2.4" fill="#A8F5D2" opacity=".3"/><circle cx="7" cy="58.5" r="1.5" fill="#A8F5D2" opacity=".16"/></svg>`;
+const BRAND = size => `<div class="brand">${LOGO(size)}<div><h1>WISP</h1><p class="tag">Stay Unseen.</p></div></div>`;
+
 /* ================= maps ================= */
-const STYLE = 'https://tiles.openfreemap.org/styles/liberty';
-const BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#1b1530' } }] };
+const STYLE = 'https://tiles.openfreemap.org/styles/fiord';
+const BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#111D32' } }] };
 const EMPTY = { type: 'FeatureCollection', features: [] };
 function makeMap(el, center, zoom) {
   const map = new maplibregl.Map({ container: el, style: STYLE, center: [center.lng, center.lat], zoom, attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false });
   map.touchZoomRotate.disableRotation();
   map._ov = {};
   map.on('style.load', () => {
+    nightMap(map);
     const add = (id, src, layer) => { if (!map.getSource(id)) map.addSource(id, { type: 'geojson', data: map._ov[id] || EMPTY }); map.addLayer({ id: id + '-' + layer.type + (layer.k || ''), source: id, ...layer }); };
-    add('shade', null, { type: 'fill', paint: { 'fill-color': '#ff6b57', 'fill-opacity': 0.18 } });
-    add('nogo', null, { type: 'fill', paint: { 'fill-color': '#e5352b', 'fill-opacity': 0.35 } });
-    add('nogo', null, { type: 'line', k: 'l', paint: { 'line-color': '#e5352b', 'line-width': 3 } });
-    add('zone', null, { type: 'line', paint: { 'line-color': '#ffffff', 'line-width': 4 } });
-    add('next', null, { type: 'line', paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-dasharray': [3, 2] } });
-    add('link', null, { type: 'line', paint: { 'line-color': '#ffffff', 'line-width': 3, 'line-dasharray': [2, 2] } });
+    // Outside the zone the night closes in; the zone edge is a soft line of light.
+    add('shade', null, { type: 'fill', paint: { 'fill-color': '#08161B', 'fill-opacity': 0.66 } });
+    add('nogo', null, { type: 'fill', paint: { 'fill-color': '#FF626B', 'fill-opacity': 0.2 } });
+    add('nogo', null, { type: 'line', k: 'l', paint: { 'line-color': '#FF626B', 'line-width': 1.5, 'line-dasharray': [2, 1.5] } });
+    add('zone', null, { type: 'line', k: 'g', paint: { 'line-color': '#9DEBFA', 'line-width': 10, 'line-opacity': 0.16, 'line-blur': 6 } });
+    add('zone', null, { type: 'line', paint: { 'line-color': '#9DEBFA', 'line-width': 2 } });
+    add('next', null, { type: 'line', paint: { 'line-color': '#E3F5FF', 'line-width': 1.75, 'line-opacity': 0.85, 'line-dasharray': [3, 2.5] } });
+    add('link', null, { type: 'line', paint: { 'line-color': '#E3F5FF', 'line-width': 2, 'line-dasharray': [2, 2] } });
   });
   let ok = false; map.on('load', () => { ok = true; });
   setTimeout(() => { if (!ok) { map.setStyle(BLANK); } }, 8000); // offline or tiles blocked: keep the overlays on a plain background
@@ -164,6 +173,22 @@ function setData(map, id, data) { map._ov[id] = data; const s = map.getSource(id
 const poly = rings => ({ type: 'Feature', geometry: { type: 'Polygon', coordinates: rings } });
 const line = coords => ({ type: 'Feature', geometry: { type: 'LineString', coordinates: coords } });
 const fc = feats => ({ type: 'FeatureCollection', features: feats.filter(Boolean) });
+// Recolour the base map to the WISP palette, keeping roads, water and labels clearly readable.
+function nightMap(map) {
+  const set = (id, prop, v) => { try { map.setPaintProperty(id, prop, v); } catch (e) {} };
+  for (const l of map.getStyle().layers || []) {
+    const id = l.id;
+    if (l.type === 'background') set(id, 'background-color', '#121F36');
+    else if (id === 'water') set(id, 'fill-color', '#070C18');
+    else if (id === 'waterway') set(id, 'line-color', '#0F1E33');
+    else if (id === 'building') { set(id, 'fill-color', '#1B3150'); set(id, 'fill-opacity', 0.75); }
+    else if (id === 'park' || id.startsWith('landcover')) set(id, 'fill-color', '#11292F');
+    else if (id.startsWith('landuse')) set(id, 'fill-opacity', 0);
+    else if (l.type === 'line' && /highway_(motorway|major)/.test(id) && /casing|inner/.test(id)) set(id, 'line-color', /casing/.test(id) ? '#46668F' : '#2B4568');
+    else if (l.type === 'line' && /highway_(minor|path)/.test(id)) set(id, 'line-color', id.includes('path') ? '#2A4262' : '#34507A');
+    else if (l.type === 'symbol') { set(id, 'text-color', /place_(city|town)/.test(id) ? '#C9DDEB' : '#8A9BB8'); set(id, 'text-halo-color', '#090F1C'); }
+  }
+}
 function drawZones(map, zone, next, nogo) {
   const WORLD = [[-179, -85], [179, -85], [179, 85], [-179, 85], [-179, -85]];
   setData(map, 'shade', zone ? fc([poly([WORLD, circle(zone, zone.r).reverse()])]) : EMPTY);
@@ -181,7 +206,7 @@ function mark(map, key, ll, html, keep) {
 }
 function sweep(map, keep) { for (const [k, m] of map._marks) if (!keep.has(k)) { m.mk.remove(); map._marks.delete(k); } }
 function fitZone(map, z, pad = 30) { if (!z) return; const a = offset(z, -z.r, -z.r), b = offset(z, z.r, z.r); map.fitBounds([[a.lng, a.lat], [b.lng, b.lat]], { padding: pad, duration: 600 }); }
-const START_MARK = '<div class="lb" style="color:#ffe14d">Start</div><div class="startpin">★</div>';
+const START_MARK = '<div class="lb" style="color:#E3F5FF">Start</div><div class="startpin">★</div>';
 const lb = (t, color) => `<div class="lb" style="color:${color}">${esc(t)}</div>`;
 
 /* ================= render ================= */
@@ -210,9 +235,9 @@ setInterval(() => { if (screen === 'play') updateGame(); }, 250);
 
 /* ---------------- home ---------------- */
 function buildHome() {
-  app.innerHTML = `<div class="scroll">
-    <h1>Wisp</h1><p class="tag">Stay Unseen</p>
-    <p class="dim">Real-world hide and seek. Hiders glow on each other's maps. Seekers only get a snapshot of where hiders were, every few minutes. The zone shrinks every time someone is caught.</p>
+  app.innerHTML = `<div class="scroll home">
+    ${BRAND(52)}
+    <p class="lede">Real-world hide and seek after dark. Wisps glow on each other's maps. Wanderers only catch a glimpse of where the wisps were, every few minutes. The zone closes in every time a light goes out.</p>
     <label class="small" for="nm">Your name</label>
     <input id="nm" maxlength="20" autocomplete="nickname" value="${esc(prefs.name)}" placeholder="What should others call you?">
     <div class="card"><h3 style="margin-top:0">Join a room</h3>
@@ -297,7 +322,7 @@ function updateLobby() {
     const a = s.area;
     $('#areactl').innerHTML = host ? `
       <div class="row"><button id="useme" ${myLoc ? '' : 'disabled'}>Start from my location</button><button id="tapc" aria-pressed="${lob.mode === 'centre'}">${lob.mode === 'centre' ? 'Tap the map…' : 'Move start point'}</button></div>
-      <p class="small">★ The start point is the centre of the play area. Everyone meets there: hiders scatter from it, and seekers wait there during the head start.</p>
+      <p class="small">★ The start point is the centre of the play area. Everyone meets there: wisps drift away from it, and wanderers wait there during the head start.</p>
       ${a ? `<label class="small" for="rad">Play area: ${Math.round(a.r * 2)} m across</label><input id="rad" type="range" min="100" max="1500" step="25" value="${a.r}">` : '<p class="small">Set the start point first. It’s set to your location once your phone finds it.</p>'}
       <div class="row"><button id="addng" aria-pressed="${lob.mode === 'nogo'}">${lob.mode === 'nogo' ? 'Tap the map…' : 'Add a no-go area'}</button><label class="small" for="ngr">size ${lob.nogoR * 2} m</label><input id="ngr" class="grow" type="range" min="10" max="150" step="5" value="${lob.nogoR}" style="width:auto"></div>
       ${s.nogo.length ? `<div class="row">${s.nogo.map((n, i) => `<button class="ghost" data-ng="${esc(n.id)}">Remove no-go ${i + 1}</button>`).join('')}</div>` : '<p class="small">Mark roads, water, private land or anywhere unsafe as no-go areas.</p>'}`
@@ -313,14 +338,14 @@ function updateLobby() {
     // game settings
     const maxSk = Math.max(1, Math.min(3, S.players.length - 2));
     $('#gs').innerHTML = host ? `
-      <div class="r"><span>Seekers</span><span class="step"><button id="skm" aria-label="Fewer seekers">−</button><b>${s.seekers}</b><button id="skp" aria-label="More seekers" ${s.seekers >= maxSk ? 'disabled' : ''}>+</button></span></div>
-      <div class="r"><span>Seeker draw</span><span class="seg"><button id="fr" aria-pressed="${s.fair}">Fair rotation</button><button id="pr" aria-pressed="${!s.fair}">Pure random</button></span></div>
+      <div class="r"><span>Wanderers</span><span class="step"><button id="skm" aria-label="Fewer wanderers">−</button><b>${s.seekers}</b><button id="skp" aria-label="More wanderers" ${s.seekers >= maxSk ? 'disabled' : ''}>+</button></span></div>
+      <div class="r"><span>Wanderer draw</span><span class="seg"><button id="fr" aria-pressed="${s.fair}">Fair rotation</button><button id="pr" aria-pressed="${!s.fair}">Pure random</button></span></div>
       <div class="r"><span>Night mode</span><span class="seg"><button id="nOff" aria-pressed="${!s.night}">Off</button><button id="nOn" aria-pressed="${s.night}">On</button></span></div>
       <div class="r"><span>Game length</span><span class="step"><button id="lm" aria-label="Shorter">−</button><b>${s.lenMin}</b><button id="lp" aria-label="Longer">+</button></span></div>
       <div class="r"><span>Ping every (min)</span><span class="step"><button id="pm" aria-label="More often">−</button><b>${s.pingMin}</b><button id="pp" aria-label="Less often">+</button></span></div>
       <div class="r"><label for="em">Emergency number</label><input id="em" type="tel" value="${esc(s.emergency)}" style="width:110px"></div>
-      ${s.night ? '<p class="small" style="color:var(--lemon)">Night mode: hiders are paired up and should stay together. Pick a well-lit area.</p>' : ''}`
-      : `<p class="small">${s.seekers} seeker${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.night ? ' · night mode, hiders in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
+      ${s.night ? '<p class="small note">Night mode: wisps are paired up and should stay together. Pick a well-lit area.</p>' : ''}`
+      : `<p class="small">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
     if (host) {
       const P = patch => send({ t: 'settings', patch });
       $('#skm').onclick = () => P({ seekers: s.seekers - 1 }); $('#skp').onclick = () => P({ seekers: s.seekers + 1 });
@@ -331,9 +356,9 @@ function updateLobby() {
       $('#em').onchange = e => P({ emergency: e.target.value });
     }
     // start
-    const n = S.players.length, why = n < 3 ? 'Need at least 3 players.' : n < s.seekers + 2 ? 'Need at least 2 hiders.' : !s.area ? 'Set the start point first.' : '';
-    $('#starter').innerHTML = host ? `<button class="go" id="start" ${why ? 'disabled' : ''}>Start and draw seekers</button><p class="small" style="margin-top:6px">${why || 'Seekers are drawn at random by the server.'}</p>`
-      : '<p class="small">Waiting for the host to start. Seekers are drawn at random when the game starts.</p>';
+    const n = S.players.length, why = n < 3 ? 'Need at least 3 players.' : n < s.seekers + 2 ? 'Need at least 2 wisps.' : !s.area ? 'Set the start point first.' : '';
+    $('#starter').innerHTML = host ? `<button class="go" id="start" ${why ? 'disabled' : ''}>Start and draw wanderers</button><p class="small" style="margin-top:6px">${why || 'Wanderers are drawn at random by the server.'}</p>`
+      : '<p class="small">Waiting for the host to start. Wanderers are drawn at random when the game starts.</p>';
     const st = $('#start'); if (st) st.onclick = () => send({ t: 'start' });
   }
   // map overlays
@@ -341,7 +366,7 @@ function updateLobby() {
   drawZones(map, s.area, null, s.nogo);
   const keep = new Set();
   if (s.area) mark(map, 'start', s.area, START_MARK, keep);
-  if (myLoc) mark(map, 'me', myLoc, lb('You', '#fff') + '<div class="dot medot"></div>', keep);
+  if (myLoc) mark(map, 'me', myLoc, lb('You', '#E3F5FF') + '<div class="dot medot"></div>', keep);
   sweep(map, keep);
   if (!lob.fitted && map.loaded && s.area) { lob.fitted = true; fitZone(map, s.area, 20); }
   else if (!lob.fitted && !s.area && myLoc) { lob.fitted = true; map.jumpTo({ center: [myLoc.lng, myLoc.lat], zoom: 15 }); }
@@ -350,17 +375,17 @@ function updateLobby() {
 /* ---------------- seeker draw reveal ---------------- */
 function showDraw(names) {
   const all = S ? S.players.map(p => p.name) : names;
-  modal(`<div class="small">Drawing seekers…</div><div class="drawn" id="drawn"></div><div id="dres"></div>`);
+  modal(`<div class="small">Drawing wanderers…</div><div class="drawn" id="drawn"></div><div id="dres"></div>`);
   let k = 0; const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const iv = setInterval(() => {
     const el = $('#drawn'); if (!el) return clearInterval(iv);
     if (k++ < (reduce ? 0 : 16)) { el.textContent = all[Math.floor(Math.random() * all.length)]; return; }
     clearInterval(iv);
     const role = S && S.you.role;
-    el.textContent = 'Seekers: ' + names.join(', ');
-    $('#dres').innerHTML = `<div class="badge" style="background:${role === 'seeker' ? 'var(--coral)' : 'var(--lemon)'};color:#1c1530">You're a ${role === 'seeker' ? 'SEEKER' : 'HIDER'}</div>
-      <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. Hiders have a 5 minute head start, and your first snapshot of where they are comes after that.' : `Leave the start point ★. You have 5 minutes to hide.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Seekers can't see you, and you can't see them.`}</p>
-      <button class="go" id="dgo">${role === 'seeker' ? 'Ready' : 'Start hiding'}</button>`;
+    el.textContent = 'Wanderers: ' + names.join(', ');
+    $('#dres').innerHTML = `<div class="badge ${role === 'seeker' ? 'seeker' : 'hider'}">You're a ${role === 'seeker' ? 'Wanderer' : 'Wisp'}</div>
+      <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. The wisps have a 5 minute head start, and your first glimpse of where they are comes after that.' : `Leave the start point ★. You have 5 minutes to vanish.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Wanderers can't see you, and you can't see them.`}</p>
+      <button class="go" id="dgo">${role === 'seeker' ? 'Ready' : 'Drift away'}</button>`;
     $('#dgo').onclick = closeModal;
     vibrate(200);
   }, 110);
@@ -399,9 +424,9 @@ function updateGame() {
   const role = you.quit || (you.role === 'hider' && you.caught) ? 'spectator' : you.role;
   $('#quit').hidden = role === 'spectator' || !!sos; // no quitting while an SOS is open
   const loud = sos && !(sos.pid === you.id && sos.silent);
-  const r = $('#role'); r.textContent = role.toUpperCase(); r.className = 'role ' + role;
+  const r = $('#role'); r.textContent = ({ hider: 'WISP', seeker: 'WANDERER', spectator: 'SPECTATOR' })[role] || role.toUpperCase(); r.className = 'role ' + role;
   $('#clock').textContent = g.paused && loud ? 'Paused' : fmt(g.len - c) + ' left';
-  const chips = [`Hiders ${g.left}/${g.total}`];
+  const chips = [`Wisps ${g.left}/${g.total}`];
   if (S.settings.night) chips.push('Night mode');
   chips.push(c < g.headEnd ? `Head start ${fmt(g.headEnd - c)}` : `Next ping ${fmt(g.nextPing - c)}`);
   chips.push(`Zone ${Math.round(g.zone.r * 2)} m`);
@@ -417,9 +442,9 @@ function updateGame() {
     if (isHost() && S.checks && S.checks.length) { const k = S.checks[0]; b = `<div class="banner y">${esc(k.name)}'s phone has had no signal for 3 min. Check on them.<br><button data-chk="${esc(k.id)}">${esc(k.name)} is OK</button></div>`; }
     else if (!online()) b = '<div class="banner">Reconnecting to the game server…</div>';
     else if (!myLoc) b = `<div class="banner">${esc(geoErr || 'Waiting for your location…')}</div>`;
-    else if (role === 'spectator') b = you.quit ? '<div class="banner y">You quit this round. You’re spectating, and SOS still works.</div>' : '<div class="banner y">You’ve been caught. Spectating: hider lights and hider chat are off.</div>';
-    else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. Hiders are scattering · ${fmt(g.headEnd - c)}</div>`;
-    else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Seekers get your location every 30 s.</div>';
+    else if (role === 'spectator') b = you.quit ? '<div class="banner y">You quit this round. You’re spectating, and SOS still works.</div>' : '<div class="banner y">You’ve been caught. Spectating: wisp lights and wisp chat are off.</div>';
+    else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. Wisps are scattering · ${fmt(g.headEnd - c)}</div>`;
+    else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Wanderers get your location every 30 s.</div>';
     else if (role === 'hider' && inNogo) b = '<div class="banner">This is a no-go area. Move out of it.</div>';
     else if (role === 'hider' && g.next && distM(myLoc, g.next) > g.next.r) b = `<div class="banner y">Move inside the dashed circle before ${fmt(g.warnEnd - c)}</div>`;
   }
@@ -429,12 +454,12 @@ function updateGame() {
   let main = '';
   if (loud) main = '<p class="small">Game paused for safety.</p>';
   else if (role === 'hider') main = `<button class="go" id="myqr">Show my catch QR code</button>`;
-  else if (role === 'seeker') main = c < g.headEnd ? `<button class="go coral" disabled>Catching opens in ${fmt(g.headEnd - c)}</button>` : `<button class="go coral" id="scan">Scan a hider’s QR code</button>`;
+  else if (role === 'seeker') main = c < g.headEnd ? `<button class="go seek" disabled>Catching opens in ${fmt(g.headEnd - c)}</button>` : `<button class="go seek" id="scan">Scan a wisp’s QR code</button>`;
   else main = '<p class="small">You’re out. Watch the zone, and keep your phone on in case someone needs help.</p>';
   if (main !== gm.mainKey) { gm.mainKey = main; $('#main').innerHTML = main; const q = $('#myqr'); if (q) q.onclick = showMyQr; const sc = $('#scan'); if (sc) sc.onclick = openScanner; }
   $('#talk').disabled = role === 'spectator' || !!loud;
   $('#sosb').disabled = !!sos;
-  const feed = g.log.slice(0, 3).map(l => `<div>${fmt(l.c)}  ${esc(l.text)}</div>`).join('');
+  const feed = g.log.slice(0, 3).map(l => `<div><span class="t">${fmt(l.c)}</span>${esc(l.text)}</div>`).join('');
   const fe = $('#feed'); if (fe.innerHTML !== feed) fe.innerHTML = feed;
 
   // map: zones
@@ -445,17 +470,17 @@ function updateGame() {
   if (g.start && c < g.headEnd) mark(map, 'start', g.start, START_MARK, keep);
   for (const p of S.positions || []) {
     if (p.id === you.id) continue;
-    if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? '#b9add6' : '#ffe14d') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
-    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : ''), '#ff6b57') + '<div class="tri"></div>', keep);
+    if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? '#8A9BB8' : '#9DEBFA') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
+    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : ''), '#E3F5FF') + '<div class="tri"></div>', keep);
   }
   for (const p of S.pings || []) {
     const age = Math.floor((c - p.c) / 60000);
-    mark(map, 'p' + p.id, p, lb(`${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : age < 1 ? 'now' : age + 'm ago'}`, p.pen || p.dark ? '#ff6b57' : '#ffe14d') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}"></div>`, keep);
+    mark(map, 'p' + p.id, p, lb(`${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : age < 1 ? 'now' : age + 'm ago'}`, p.pen || p.dark ? '#FF626B' : '#9DEBFA') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}${age < 1 ? ' new' : ''}" style="opacity:${Math.max(0.4, 1 - age * 0.12).toFixed(2)}"></div>`, keep);
   }
-  if (myLoc) mark(map, 'me', myLoc, lb('You', '#fff') + '<div class="dot medot"></div>', keep);
+  if (myLoc) mark(map, 'me', myLoc, lb('You', '#E3F5FF') + '<div class="dot medot"></div>', keep);
   if (sos && sos.state === 'active') {
-    if (sos.loc && sos.pid !== you.id) mark(map, 'sos', sos.loc, lb('SOS · ' + sos.name, '#fff') + '<div class="sosd"></div>', keep);
-    (sos.responders || []).forEach((p, i) => mark(map, 'r' + i, p, lb(p.name, '#fff') + '<div class="resp"></div>', keep));
+    if (sos.loc && sos.pid !== you.id) mark(map, 'sos', sos.loc, lb('SOS · ' + sos.name, '#FF626B') + '<div class="sosd"></div>', keep);
+    (sos.responders || []).forEach((p, i) => mark(map, 'r' + i, p, lb(p.name, '#5FE38A') + '<div class="resp"></div>', keep));
   }
   sweep(map, keep);
   setData(map, 'link', loud && sos.state === 'active' && sos.loc && myLoc && sos.pid !== you.id ? fc([line([[myLoc.lng, myLoc.lat], [sos.loc.lng, sos.loc.lat]])]) : EMPTY);
@@ -474,25 +499,25 @@ function closeModal() { if (modalCleanup) { const f = modalCleanup; modalCleanup
 function confirmQuit() {
   if (!S || !S.game) return;
   const you = S.you, seekersLeft = S.players.filter(p => p.role === 'seeker' && !p.quit).length;
-  const last = you.role === 'seeker' && seekersLeft <= 1 ? 'You’re the last seeker, so the game ends and the hiders win.'
-    : you.role === 'hider' && S.game.left <= 1 ? 'You’re the last hider still hidden, so the game ends.' : 'The game carries on without you.';
+  const last = you.role === 'seeker' && seekersLeft <= 1 ? 'You’re the last wanderer, so the game ends and the wisps win.'
+    : you.role === 'hider' && S.game.left <= 1 ? 'You’re the last wisp still glowing, so the game ends.' : 'The game carries on without you.';
   modal(`<h2>Quit this game?</h2><p class="dim">You’ll watch as a spectator for the rest of this round, and you can play the rematch. ${last}</p>
     <p class="small">SOS still works after you quit.</p>
-    <div class="row"><button class="go coral" id="qyes" style="width:auto">Quit</button><button class="ghost" id="qno">Keep playing</button></div>`);
+    <div class="row"><button class="go danger" id="qyes" style="width:auto">Quit</button><button class="ghost" id="qno">Keep playing</button></div>`);
   $('#qyes').onclick = () => { if (pov) stopPov(); send({ t: 'quit' }); closeModal(); };
   $('#qno').onclick = closeModal;
 }
 function showMyQr() {
   const code = S.you.catchCode; if (!code) return;
   const qr = qrcode(0, 'M'); qr.addData(`HS:${S.code}:${code}`); qr.make();
-  modal(`<h2>Show this to the seeker</h2><div class="qr">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}</div>
+  modal(`<h2>Show this to the wanderer</h2><div class="qr">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}</div>
     <div class="small">If their camera can't read it, they can type:</div><div class="bigcode">${esc(code)}</div>
     <button class="go" id="mclose" style="max-width:320px">Hide it again</button>`);
   $('#mclose').onclick = closeModal;
 }
 async function openScanner() {
   if (pov) stopPov();
-  const m = modal(`<h2>Scan the hider’s code</h2><div class="scanner"><video id="sv" playsinline muted></video></div>
+  const m = modal(`<h2>Scan the wisp’s code</h2><div class="scanner"><video id="sv" playsinline muted></video></div>
     <p class="small" id="sh">Point your camera at the QR code on their screen.</p>
     <div class="row" style="width:min(86vw,360px)"><input id="sc" class="grow" inputmode="numeric" maxlength="4" placeholder="Or type the 4 digits"><button class="coral" id="scgo">Catch</button></div>
     <button class="ghost" id="mclose">Cancel</button>`);
@@ -695,16 +720,16 @@ let endState = null;
 function buildEnd() {
   const g = S.game, w = g.over;
   const left = S.players.filter(p => p.role === 'hider' && !p.caught).map(p => p.name);
-  const head = w === 'seekers' ? 'Seekers win' : w === 'hiders' ? 'Hiders win' : w === 'sos' ? 'Ended for safety' : 'Game ended';
+  const head = w === 'seekers' ? 'Wanderers win' : w === 'hiders' ? 'Wisps win' : w === 'sos' ? 'Ended for safety' : 'Game ended';
   endState = { reelKey: '' };
   app.innerHTML = `<div class="scroll">
     <div class="small">Game over · ${fmt(g.clock)} played</div>
-    <div class="big" style="color:${w === 'hiders' ? 'var(--lemon)' : 'var(--coral)'}">${head}</div>
-    <p class="dim">${g.why ? esc(g.why) + '. ' : ''}${w === 'sos' ? 'The host ended the game after an SOS.' : left.length ? 'Still hidden: ' + left.map(esc).join(', ') : 'Every hider was found.'}</p>
+    <div class="big ${w === 'hiders' || w === 'seekers' || w === 'sos' ? w : 'ended'}">${head}</div>
+    <p class="dim">${g.why ? esc(g.why) + '. ' : ''}${w === 'sos' ? 'The host ended the game after an SOS.' : left.length ? 'Still hidden: ' + left.map(esc).join(', ') : 'Every wisp was found.'}</p>
     <div id="safety"></div>
     <h3>Highlight reel</h3><div id="reel"><p class="small">Collecting everyone’s clips…</p></div>
     <h3>Caught, in order</h3>
-    <div class="pls">${g.catches.map((x, i) => `<div class="pl">${i + 1}. ${esc(x.name)} <span class="small">by ${esc(x.by)}</span></div>`).join('') || '<p class="small">Nobody</p>'}</div>
+    <div class="caughts">${g.catches.map((x, i) => `<div><b>${i + 1}</b><span>${esc(x.name)}</span><span class="small">by ${esc(x.by)}</span></div>`).join('') || '<p class="small">Nobody</p>'}</div>
     <div id="again" style="margin:20px 0 8px"></div>
     <button class="ghost" id="leave2" style="width:100%">Leave room</button>
   </div>`;
@@ -726,7 +751,7 @@ async function loadReel() {
   if (!clips.length) { el.innerHTML = '<p class="small">No clips yet. Clips recorded with “Record POV” appear here as they upload.</p>'; return; }
   const T0 = S.game.startedAt, T = Math.max(1, Math.max(...clips.map(c => c.t1)) - T0), by = {};
   clips.forEach(c => (by[c.name] = by[c.name] || []).push(c));
-  const lanes = Object.keys(by).map(n => `<div class="lane"><span>${esc(n)}</span><div class="track">${by[n].map(c => `<span style="left:${Math.max(0, (c.t0 - T0) / T * 100).toFixed(2)}%;width:${Math.max(0.8, (c.t1 - c.t0) / T * 100).toFixed(2)}%;background:${c.role === 'hider' ? 'var(--lemon)' : 'var(--coral)'}"></span>`).join('')}</div></div>`).join('');
+  const lanes = Object.keys(by).map(n => `<div class="lane"><span>${esc(n)}</span><div class="track">${by[n].map(c => `<span class="${c.role === 'hider' ? 'hider' : 'seeker'}" style="left:${Math.max(0, (c.t0 - T0) / T * 100).toFixed(2)}%;width:${Math.max(0.8, (c.t1 - c.t0) / T * 100).toFixed(2)}%"></span>`).join('')}</div></div>`).join('');
   // Overlapping clips play side by side; everything else plays one after another in timeline order.
   const groups = []; for (const c of clips) { const g = groups[groups.length - 1]; if (g && c.t0 < g.end && g.clips.length < 3) { g.clips.push(c); g.end = Math.max(g.end, c.t1); } else groups.push({ clips: [c], end: c.t1 }); }
   el.innerHTML = `${lanes}<p class="small">${clips.length} clip${clips.length > 1 ? 's' : ''} from ${Object.keys(by).length} player${Object.keys(by).length > 1 ? 's' : ''}. Overlapping moments play side by side.</p>
@@ -760,7 +785,7 @@ function onPhone() {
 if (!onPhone() && !/[?&]desktop=1\b/.test(location.search)) {
   const url = location.origin + '/';
   const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-  $('#app').innerHTML = `<div class="scroll desktop"><h1>Wisp</h1><p class="tag">Stay Unseen</p>
+  $('#app').innerHTML = `<div class="scroll desktop">${BRAND(52)}
     <div class="card"><h2>Open Wisp on your phone</h2>
     <p class="dim">Wisp is real-world hide and seek. It needs your phone’s GPS, camera and walkie-talkie, so it only runs on mobile.</p>
     <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>

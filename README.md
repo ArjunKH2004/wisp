@@ -1,12 +1,12 @@
-# Wisp - Stay Unseen
+# WISP · Stay Unseen.
 
-Real-world hide and seek, played in the browser on your phone.
+Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps are the hiders, faint marsh lights that drift away and vanish; Wanderers are the seekers who follow them. Played in the browser on your phone.
 
-- Rooms for up to 15 players. The server picks 1–3 seekers at random, with optional fair rotation, and a rematch keeps the same room.
-- Seekers get a snapshot of where hiders were every few minutes, never their live location.
-- Hiders see each other as live "lights" on the map. A light goes out when that hider is caught.
+- Rooms for up to 15 players. The server picks 1–3 Wanderers (seekers) at random, with optional fair rotation, and a rematch keeps the same room.
+- Wanderers get a glimpse of where the Wisps were every few minutes, never their live location.
+- Wisps (hiders) see each other as live lights on the map. A light goes out when that wisp is caught.
 - A battle-royale zone shrinks after each catch, and after long stretches with no catch.
-- Each team has a push-to-talk walkie-talkie. Hiders are caught by scanning their QR code.
+- Each team has a push-to-talk walkie-talkie. Wisps are caught by scanning their QR code.
 - You can record POV clips during the game. After the game they're put together into a highlight reel.
 - **Safety:**
   - SOS (hold 2 s or tap 3 times) pauses the game and shares your live location, camera and audio with everyone, plus a live link for your emergency contacts.

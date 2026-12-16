@@ -61,7 +61,7 @@ function toAll(r, io, msg, exceptPid) { for (const p of all(r)) if (p.id !== exc
 function startGame(r, io, R) {
   const s = r.settings, ps = all(r);
   if (ps.length < 3) return 'Need at least 3 players.';
-  if (ps.length < s.seekers + 2) return 'Need at least 2 hiders.';
+  if (ps.length < s.seekers + 2) return 'Need at least 2 wisps.';
   if (!s.area) return 'Set the play area first.';
   // Seeker draw happens here on the server. Fair rotation favours people who have been seeker least.
   const pool = ps.map(p => ({ p, c: s.fair ? (r.seekerCount[p.id] || 0) : 0, x: Math.random() })).sort((a, b) => a.c - b.c || a.x - b.x);
@@ -82,7 +82,7 @@ function startGame(r, io, R) {
     nextPing: R.headStart + s.pingMin * R.MIN, zone: { ...s.area }, start: { lat: s.area.lat, lng: s.area.lng }, next: null, warnEnd: 0, queue: [], lastTrig: R.headStart,
     released: false, log: [], catches: [], over: null, endedAt: null };
   r.sos = null; r.state = 'play'; r.safety = [];
-  log(r, s.night ? 'Night game. Hiders, go in pairs! Head start: 5 min' : 'Hiders, go! Head start: 5 min');
+  log(r, s.night ? 'Night game. Wisps, go in pairs! Head start: 5 min' : 'Wisps, drift away! Head start: 5 min');
   return null;
 }
 
@@ -102,7 +102,7 @@ function startShrink(r, R, pct, why) {
 function endGame(r, io, winner, why) {
   const g = r.game; if (!g || g.over) return;
   g.over = winner; g.why = why || null; g.endedAt = io.now(); r.state = 'over';
-  log(r, why || (winner === 'seekers' ? 'Every hider caught' : winner === 'sos' ? 'Game ended for safety' : 'Time’s up'));
+  log(r, why || (winner === 'seekers' ? 'Every wisp caught' : winner === 'sos' ? 'Game ended for safety' : 'Time’s up'));
 }
 
 /** Advance the game by real time. Call about once a second while the room is playing. */
@@ -120,14 +120,14 @@ export function tick(r, io, R) {
   }
   if (r.sos) return; // game clock frozen during an SOS
   g.clock += dt;
-  if (!g.released && g.clock >= g.headEnd) { g.released = true; log(r, 'Head start over. Seekers are out'); }
+  if (!g.released && g.clock >= g.headEnd) { g.released = true; log(r, 'Head start over. The wanderers are out'); }
   const z = g.zone, live = hiders(r).filter(h => !h.caught);
   if (g.clock >= g.nextPing) {
     for (const h of live) {
       const dark = !h.loc || t - h.locAt > R.darkAfter;
       h.ping = dark ? (h.ping ? { ...h.ping, dark: true } : null) : { lat: h.loc.lat, lng: h.loc.lng, c: g.clock };
     }
-    g.nextPing += g.pingEvery; log(r, 'Snapshot of every hider sent to seekers');
+    g.nextPing += g.pingEvery; log(r, 'Glimpse of every wisp sent to the wanderers');
   }
   if (g.released) for (const h of live) {
     if (h.loc && t - h.locAt < R.darkAfter && distM(h.loc, z) > z.r && g.clock - h.lastPen >= R.penaltyPing) {
@@ -256,7 +256,7 @@ export function handle(r, io, R, conn, msg) {
       if (r.state !== 'play' || r.sos || p.role !== 'seeker' || p.quit || !g.released) { io.send(p.id, { t: 'catchResult', ok: false, text: 'You can’t catch anyone right now.' }); return {}; }
       const m = String(msg.code || '').match(/(\d{4})/);
       const h = m && hiders(r).find(x => !x.caught && x.catchCode === m[1]);
-      if (!h) { io.send(p.id, { t: 'catchResult', ok: false, text: 'That code doesn’t match any hider still in the game.' }); return {}; }
+      if (!h) { io.send(p.id, { t: 'catchResult', ok: false, text: 'That code doesn’t match any wisp still in the game.' }); return {}; }
       h.caught = true; g.catches.push({ name: h.name, by: p.name, at: t, c: g.clock }); g.lastTrig = g.clock;
       log(r, `${p.name} scanned ${h.name}’s QR code`);
       io.send(p.id, { t: 'catchResult', ok: true, text: `You caught ${h.name}!` });
@@ -334,10 +334,10 @@ export function handle(r, io, R, conn, msg) {
       if (p.role === 'hider') {
         p.caught = true; p.ping = null; // out of the game: their light goes off and seekers stop getting pings
         log(r, `${p.name} quit`);
-        if (hiders(r).every(x => x.caught)) endGame(r, io, 'seekers', `${p.name}, the last hider, quit`);
+        if (hiders(r).every(x => x.caught)) endGame(r, io, 'seekers', `${p.name}, the last wisp, quit`);
       } else {
-        log(r, `${p.name} (seeker) quit`);
-        if (!activeSeekers(r).length) endGame(r, io, 'hiders', `${p.name}, the last seeker, quit`);
+        log(r, `${p.name} (wanderer) quit`);
+        if (!activeSeekers(r).length) endGame(r, io, 'hiders', `${p.name}, the last wanderer, quit`);
       }
       return changed;
     }

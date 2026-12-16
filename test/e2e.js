@@ -80,7 +80,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   const roles = [];
   for (const p of P) roles.push(await p.pg.textContent('#role'));
   console.log('roles', roles);
-  const seeker = P[roles.indexOf('SEEKER')], hidersP = P.filter((_, i) => roles[i] === 'HIDER');
+  const seeker = P[roles.indexOf('WANDERER')], hidersP = P.filter((_, i) => roles[i] === 'WISP');
   fs.renameSync(`${OUT}/draw-${seeker.name}.png`, OUT + '/draw-seeker.png'); fs.renameSync(`${OUT}/draw-${hidersP[0].name}.png`, OUT + '/draw-hider.png');
   for (const p of P) try { fs.unlinkSync(`${OUT}/draw-${p.name}.png`); } catch (e) {}
   await hidersP[0].pg.screenshot({ path: OUT + '/hider.png' });
