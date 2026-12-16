@@ -191,6 +191,27 @@ export function view(r, io, R, me) {
 export function broadcast(r, io, R) { for (const p of all(r)) if (io.isOnline(p.id)) io.send(p.id, view(r, io, R, p)); }
 
 /**
+ * What the host's TV screen shows. The TV sits where both teams can see it, so it gets no live
+ * locations and no glimpses of the wisps, no catch codes, no player ids and no SOS location or feed:
+ * only the zone, the clock, who is still glowing, and what has happened.
+ */
+export function tvView(r, io, R) {
+  const g = r.game, s = r.settings;
+  const out = { t: 'tv', serverNow: io.now(), code: r.code, state: r.state,
+    settings: { area: s.area, nogo: s.nogo, lenMin: s.lenMin, pingMin: s.pingMin, night: s.night, seekers: s.seekers },
+    players: all(r).map(p => ({ name: p.name, role: r.state === 'lobby' ? null : p.role, caught: !!p.caught, quit: !!p.quit,
+      online: io.isOnline(p.id), host: p.id === r.host })) };
+  if (g) out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, pingEvery: g.pingEvery,
+    zone: g.zone, next: g.next, start: g.start, warnEnd: g.warnEnd, lastTrig: g.lastTrig, noCatch: R.noCatchShrink,
+    released: g.released, log: g.log.slice(0, 10), catches: g.catches.map(c => ({ name: c.name, by: c.by, c: c.c })),
+    over: g.over, why: g.why || null, paused: !!r.sos, startedAt: g.startedAt, endedAt: g.endedAt,
+    left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length };
+  if (r.sos) out.sos = { name: (r.players[r.sos.pid] || {}).name || '?', state: r.sos.state, how: r.sos.how, since: r.sos.since,
+    going: r.sos.going.map(i => (r.players[i] || {}).name).filter(Boolean) };
+  return out;
+}
+
+/**
  * Handle one message from a connection. `conn.pid` is the player behind it (null before they join);
  * `conn.reply(msg)` answers that connection directly. Returns what changed:
  *   { joined: pid }   the connection now belongs to this player
@@ -213,6 +234,16 @@ export function handle(r, io, R, conn, msg) {
     conn.reply({ t: 'joined', pid, code: r.code });
     return { joined: pid, changed: true, broadcast: true };
   }
+  if (msg.t === 'tv') { // a TV screen linking itself with the code from the host's phone
+    if (!r.host || !r.tvKey) { conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under Big screen.' }); return {}; }
+    if (String(msg.key || '') !== r.tvKey) {
+      // Six digits, and five wrong tries throw the code away, so it can't be guessed.
+      if (++r.tvFails >= 5) { r.tvKey = null; r.tvFails = 0; }
+      conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under Big screen.' }); return { changed: true };
+    }
+    r.tvFails = 0;
+    return { tv: true };
+  }
   const p = conn.pid && r.players[conn.pid];
   if (!p) return {};
   p.lastSeen = t;
@@ -230,6 +261,12 @@ export function handle(r, io, R, conn, msg) {
       return first ? changed : {};
     }
     case 'hb': return {};
+    case 'tvKey': { // host: get the TV code, or a new one (which unlinks any TV already showing the room)
+      if (!isHost) return {};
+      if (msg.renew || !r.tvKey) { r.tvKey = String(io.randomInt(100000, 1000000)); r.tvFails = 0; }
+      io.send(p.id, { t: 'tvKey', key: r.tvKey, code: r.code });
+      return { changed: true, tvReset: !!msg.renew };
+    }
     case 'settings': {
       if (!isHost || r.state !== 'lobby') return {};
       const s = r.settings, x = msg.patch || {};

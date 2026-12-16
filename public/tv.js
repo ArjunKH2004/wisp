@@ -1,0 +1,269 @@
+// WISP big screen: the host's shareable link (/tv?room=CODE) plus a password shows the room on a TV
+// or desktop. It is read-only and, because both teams can see it, the server never sends it anyone's
+// location: the map shows the zone closing in, the panel shows who is still glowing, and big pop-ups
+// mark every catch, zone change and other major moment.
+(() => {
+'use strict';
+const { LOGO, FLAME, makeMap, drawZones } = window.WISP;
+const $ = s => document.querySelector(s);
+const tv = $('#tv');
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
+const store = { get() { try { return JSON.parse(localStorage.getItem('wisp:tv')) || null; } catch (e) { return null; } },
+  set(v) { try { localStorage.setItem('wisp:tv', JSON.stringify(v)); } catch (e) {} }, del() { try { localStorage.removeItem('wisp:tv'); } catch (e) {} } };
+const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+const flame = (cls = '') => `<svg class="fl ${cls}" viewBox="20 2 36 46" aria-hidden="true"><path d="${FLAME}"/></svg>`;
+const names = list => list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
+
+/* ================= linking ================= */
+let link = null, ws = null, S = null, recvAt = 0, retryT = null;
+const fromUrl = cleanCode(new URLSearchParams(location.search).get('room'));
+const saved = store.get();
+if (saved && (!fromUrl || saved.room === fromUrl)) link = saved;
+
+function setup(msg) {
+  disconnect(); S = null; built = false; map = null;
+  const room = fromUrl || (link && link.room) || '';
+  tv.className = 'setup';
+  tv.innerHTML = `<form class="card" id="f" autocomplete="off">
+    <div class="brand">${LOGO(72)}<div><h1>WISP</h1><p class="tag">Stay Unseen.</p></div></div>
+    <h2>Show a game on this screen</h2>
+    <p class="dim">The host finds the link and password on their phone, in the room lobby under <b>Big screen</b>. This screen only watches: it never shows where anyone is.</p>
+    <label for="rc">Room code</label><input id="rc" maxlength="4" value="${esc(room)}" placeholder="ABCD" required>
+    <label for="pw">Password</label><input id="pw" inputmode="numeric" maxlength="6" placeholder="6 digits" required ${room ? 'autofocus' : ''}>
+    ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
+    <button class="go">Show the game</button>
+  </form>`;
+  if (!room) $('#rc').focus();
+  $('#f').onsubmit = e => {
+    e.preventDefault();
+    const r = cleanCode($('#rc').value), k = $('#pw').value.replace(/\D/g, '');
+    if (r.length !== 4 || k.length !== 6) { setup('Enter the 4-character room code and the 6-digit password.'); return; }
+    link = { room: r, key: k }; store.set(link); connect();
+  };
+}
+
+function connect() {
+  clearTimeout(retryT); disconnect();
+  if (!built) { tv.className = 'setup'; tv.innerHTML = `<div class="card"><div class="brand">${LOGO(72)}<div><h1>WISP</h1><p class="tag">Connecting…</p></div></div></div>`; }
+  const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?room=' + link.room);
+  sock.onopen = () => sock.send(JSON.stringify({ t: 'tv', key: link.key }));
+  sock.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onMsg(m); };
+  sock.onclose = e => {
+    if (ws !== sock) return; ws = null;
+    if (e.code === 4001) { link = null; store.del(); setup('The host made a new password, so this screen was unlinked.'); return; }
+    if (link) { setConn(false); retryT = setTimeout(connect, 2000); }
+  };
+}
+function disconnect() { clearTimeout(retryT); if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; } }
+
+function onMsg(m) {
+  if (m.t === 'error') { link = null; store.del(); setup(m.text); return; }
+  if (m.t !== 'tv') return;
+  const prev = S; S = m; recvAt = Date.now();
+  if (!built) build();
+  setConn(true);
+  events(prev, m);
+  update();
+}
+
+/* ================= layout ================= */
+let built = false, map = null, startMk = null, zoneKey = '', fitKey = '';
+function build() {
+  built = true;
+  tv.className = 'live';
+  tv.innerHTML = `<div class="stage">
+    <div class="mapbox">
+      <div id="map"></div>
+      <div class="mtop"><div class="chip brandchip">${LOGO(30)}<b>WISP</b><span id="rcode"></span></div><div id="phase" class="phase"></div><button id="fs" class="chip fsb">Full screen</button></div>
+      <div id="sos" class="sos" hidden></div>
+      <div id="over" class="over" hidden></div>
+      <div id="pops" class="pops" aria-live="polite"></div>
+      <div id="mini" class="mini" aria-live="polite"></div>
+      <div id="zinfo" class="zinfo"></div>
+      <div id="conn" class="conn" hidden>Reconnecting…</div>
+    </div>
+    <aside class="panel" id="panel"></aside>
+  </div>`;
+  const c = S.settings.area || { lat: 20, lng: 0 };
+  map = makeMap($('#map'), c, S.settings.area ? 15 : 1.5);
+  ['dragPan', 'scrollZoom', 'boxZoom', 'keyboard', 'doubleClickZoom', 'touchZoomRotate'].forEach(h => map[h] && map[h].disable());
+  const el = document.createElement('div'); el.className = 'startpin'; el.innerHTML = '<span>Start</span><i>★</i>';
+  startMk = new maplibregl.Marker({ element: el, anchor: 'bottom' });
+  map.on('load', () => { zoneKey = ''; fitKey = ''; drawMap(); });
+  $('#fs').onclick = () => { const d = document.documentElement; (document.fullscreenElement ? document.exitFullscreen() : d.requestFullscreen()).catch(() => {}); };
+  document.addEventListener('fullscreenchange', () => { $('#fs').textContent = document.fullscreenElement ? 'Exit full screen' : 'Full screen'; });
+  keepAwake();
+}
+const setConn = ok => { const c = $('#conn'); if (c) c.hidden = ok; };
+
+/* ================= live values ================= */
+const live = () => S && S.game && S.state === 'play' && !S.game.paused;
+const clock = () => !S || !S.game ? 0 : S.game.clock + (live() ? Date.now() - recvAt : 0);
+const host = () => { const h = S.players.find(p => p.host); return h ? h.name : 'the host'; };
+
+function drawMap() {
+  if (!map) return;
+  const g = S.game, s = S.settings;
+  const zone = g && S.state !== 'lobby' ? g.zone : s.area, next = g && S.state === 'play' ? g.next : null;
+  const zk = JSON.stringify([zone, next, s.nogo]);
+  if (zk !== zoneKey) { zoneKey = zk; drawZones(map, zone, next, s.nogo); }
+  const start = g ? g.start : s.area;
+  if (start && (S.state === 'lobby' || (g && clock() < g.headEnd + 60e3))) startMk.setLngLat([start.lng, start.lat]).addTo(map); else startMk.remove();
+  // Frame the whole zone, and the next one while it is closing in.
+  if (zone) {
+    const fk = JSON.stringify([zone.lat, zone.lng, zone.r]);
+    if (fk !== fitKey) {
+      fitKey = fk;
+      const { offset } = window.WISP, a = offset(zone, -zone.r, -zone.r), b = offset(zone, zone.r, zone.r);
+      const box = $('.mapbox').getBoundingClientRect(), pad = Math.round(Math.min(box.width, box.height) * 0.09);
+      map.fitBounds([[a.lng, a.lat], [b.lng, b.lat]], { padding: { top: pad + 50, bottom: pad + 40, left: pad, right: pad }, duration: reduced ? 0 : 1600 });
+    }
+  }
+}
+
+const cache = {};
+function put(id, html) { if (cache[id] === html) return; cache[id] = html; const el = document.getElementById(id); if (el) el.innerHTML = html; }
+
+function update() {
+  if (!S || !built) return;
+  const g = S.game, st = S.state, c = clock();
+  $('#rcode').textContent = 'Room ' + S.code;
+  drawMap();
+
+  // phase banner at the top of the map
+  let ph = '';
+  if (st === 'lobby') ph = `<b>Gathering</b><span>${S.players.length} of 15 in the room</span>`;
+  else if (st === 'over') ph = `<b>Game over</b><span>${fmt((g.endedAt || 0) - g.startedAt)} played</span>`;
+  else if (g.paused) ph = `<b class="red">Paused for safety</b>`;
+  else if (c < g.headEnd) ph = `<b>Head start</b><span>The wanderers set out in <em class="mono">${fmt(g.headEnd - c)}</em></span>`;
+  else ph = `<b>The hunt is on</b><span>${g.left} of ${g.total} wisps still glowing</span>`;
+  put('phase', ph);
+
+  // zone line under the map
+  let zi = '';
+  if (g && st === 'play') {
+    const z = g.zone;
+    if (g.next) zi = `<span class="pill warn">Zone closing to ${Math.round(g.next.r * 2)} m in <em class="mono">${fmt(g.warnEnd - c)}</em></span>`;
+    else if (c >= g.headEnd) zi = `<span class="pill">Zone ${Math.round(z.r * 2)} m across</span><span class="pill">No catch → shrinks in <em class="mono">${fmt(g.lastTrig + g.noCatch - c)}</em></span>`;
+    else zi = `<span class="pill">Zone ${Math.round(z.r * 2)} m across</span>`;
+    if (c >= g.headEnd) zi += `<span class="pill">Next glimpse <em class="mono">${fmt(g.nextPing - c)}</em></span>`;
+  } else if (st === 'lobby' && S.settings.area) zi = `<span class="pill">★ Start point · play area ${Math.round(S.settings.area.r * 2)} m across</span>${S.settings.nogo.length ? `<span class="pill nogo">${S.settings.nogo.length} no-go area${S.settings.nogo.length > 1 ? 's' : ''}</span>` : ''}`;
+  else if (st === 'lobby') zi = `<span class="pill">Waiting for ${esc(host())} to set the start point</span>`;
+  put('zinfo', zi);
+
+  // SOS banner
+  const sos = $('#sos'), sv = S.sos;
+  if (sv) {
+    sos.hidden = false; sos.className = 'sos ' + sv.state;
+    put('sos', sv.state === 'active'
+      ? `<div class="kick">SOS</div><h2>Game paused for safety</h2><p>${esc(sv.name)} asked for help. ${sv.going.length ? `On the way: ${esc(names(sv.going))}.` : 'Everyone in the room can see where they are on their phones.'}</p>`
+      : `<div class="kick">Resolved</div><h2>${sv.how === 'false' ? 'False alarm' : esc(sv.name) + ' is safe'}</h2><p>Waiting for ${esc(host())} to resume the game.</p>`);
+  } else sos.hidden = true;
+
+  // game over
+  const ov = $('#over');
+  if (st === 'over' && g) {
+    ov.hidden = false;
+    const w = g.over, head = w === 'seekers' ? 'Wanderers win' : w === 'hiders' ? 'Wisps win' : w === 'sos' ? 'Ended for safety' : 'Game ended';
+    const left = S.players.filter(p => p.role === 'hider' && !p.caught).map(p => p.name);
+    put('over', `<div class="card"><div class="big ${w}">${head}</div>
+      <p>${g.why ? esc(g.why) + '. ' : ''}${w === 'sos' ? 'The host ended the game after an SOS.' : left.length ? 'Still glowing: ' + esc(names(left)) : 'Every wisp was found.'}</p>
+      <p class="dim">${fmt((g.endedAt || 0) - g.startedAt)} played · ${g.catches.length} caught · rematch in the same room any time</p></div>`);
+  } else ov.hidden = true;
+
+  panel(c);
+}
+
+function panel(c) {
+  const g = S.game, st = S.state, P = S.players;
+  if (st === 'lobby') {
+    const url = location.origin + '/?join=' + S.code;
+    const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+    const s = S.settings;
+    put('panel', `<div class="sec join"><div class="lbl">Join on your phone</div><div class="code">${esc(S.code)}</div>
+      <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div><p class="dim">${esc(location.host)} · room code ${esc(S.code)}</p></div>
+      <div class="sec"><div class="lbl">In the room · ${P.length}/15</div><div class="roster lobby">${P.map(p => `<div class="pl${p.online ? '' : ' off'}" data-n="${esc(p.name)}"><i></i>${esc(p.name)}${p.host ? '<small>host</small>' : ''}</div>`).join('')}</div></div>
+      <div class="sec"><div class="lbl">This game</div><p>${s.seekers} wanderer${s.seekers > 1 ? 's' : ''}, drawn at random · ${s.lenMin} min · a glimpse every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''}</p><p class="dim">Waiting for ${esc(host())} to start.</p></div>`);
+    markNew();
+    return;
+  }
+  const wisps = P.filter(p => p.role === 'hider'), wand = P.filter(p => p.role === 'seeker');
+  const left = g.len - c, pct = Math.min(100, c / g.len * 100);
+  const marks = g.catches.map(k => `<i style="left:${(k.c / g.len * 100).toFixed(2)}%" title="${esc(k.name)}"></i>`).join('');
+  put('panel', `<div class="sec clock"><div class="lbl">${st === 'over' ? 'Final time' : g.paused ? 'Paused' : 'Time left'}</div><div class="time mono" id="tl"></div>
+      <div class="bar"><span id="tbar"></span><b style="left:${(g.headEnd / g.len * 100).toFixed(2)}%"></b>${marks}</div></div>
+    <div class="sec"><div class="lbl">Wisps · <span class="hi">${g.left}</span> of ${g.total} glowing</div>
+      <div class="roster wisps">${wisps.map(p => `<div class="w${p.caught ? ' out' : ''}" data-n="${esc(p.name)}">${flame(p.caught ? 'dead' : 'lit')}<span>${esc(p.name)}</span>${p.quit ? '<small>quit</small>' : p.caught ? '<small>caught</small>' : ''}</div>`).join('')}</div></div>
+    <div class="sec"><div class="lbl">Wanderers</div><div class="roster wand">${wand.map(p => `<div class="k${p.quit ? ' out' : ''}"><i></i><span>${esc(p.name)}</span>${p.quit ? '<small>quit</small>' : ''}</div>`).join('')}</div></div>
+    <div class="sec feed"><div class="lbl">What's happened</div>${g.log.slice(0, 7).map(l => `<div><span class="mono">${fmt(l.c)}</span>${esc(l.text)}</div>`).join('')}</div>`);
+  $('#tl').textContent = st === 'over' ? fmt(Math.min(c, g.len)) : fmt(left);
+  $('#tbar').style.width = pct.toFixed(2) + '%';
+}
+function markNew() { // a little rise for people who have just joined
+  for (const el of document.querySelectorAll('.roster.lobby .pl')) { const n = el.dataset.n; if (!seen.has(n)) { seen.add(n); if (seenReady) el.classList.add('new'); } }
+  seenReady = true;
+}
+const seen = new Set(); let seenReady = false;
+setInterval(() => { if (S && built && S.state === 'play') update(); }, 250);
+
+/* ================= major moments ================= */
+// Big moments get a full card over the map, one at a time; smaller ones a short note at the top.
+const queue = []; let showing = false;
+function pop(o, first) { if (first) queue.unshift(o); else queue.push(o); if (!showing) nextPop(); }
+// SOS and the final result take the whole map: drop anything still waiting to pop up.
+function clearPops() { queue.length = 0; for (const el of document.querySelectorAll('#pops .pop, #mini .note')) el.remove(); showing = false; }
+function nextPop() {
+  const o = queue.shift(); if (!o) { showing = false; return; }
+  showing = true;
+  const el = document.createElement('div');
+  el.className = 'pop ' + o.kind;
+  el.innerHTML = `<div class="art">${o.art || ''}</div><div class="txt"><div class="kick">${esc(o.kick)}</div><h2>${esc(o.title)}</h2>${o.line ? `<p>${esc(o.line)}</p>` : ''}</div>`;
+  $('#pops').appendChild(el);
+  const hold = queue.length ? 2600 : reduced ? 4000 : 4600; // quicker when several moments land together
+  setTimeout(() => { if (!el.isConnected) return; el.classList.add('bye'); setTimeout(() => { if (!el.isConnected) return; el.remove(); nextPop(); }, reduced ? 0 : 500); }, hold);
+}
+function note(text, kind = '') {
+  const el = document.createElement('div'); el.className = 'note ' + kind; el.textContent = text;
+  $('#mini').appendChild(el); setTimeout(() => { el.classList.add('bye'); setTimeout(() => el.remove(), 500); }, 3800);
+}
+const ART = {
+  catch: `<div class="snuff">${flame('lit')}<i></i><i></i><i></i></div>`,
+  shrink: '<div class="rings"><i></i><i></i></div>',
+  closed: '<div class="rings done"><i></i></div>',
+  out: '<div class="lantern"><i></i></div>',
+  start: `<div class="spark">${flame('lit')}${flame('lit')}${flame('lit')}</div>`,
+  safe: '<div class="ok">✓</div>',
+};
+
+function events(a, b) {
+  if (!a || !b.game) return;
+  const g = b.game, pg = a.game;
+  if (a.state === 'lobby' && b.state === 'play') {
+    const ws = b.players.filter(p => p.role === 'seeker').map(p => p.name);
+    pop({ kind: 'start', kick: 'The game begins', title: 'Wisps, drift away', line: `Wanderer${ws.length > 1 ? 's' : ''}: ${names(ws)}. They set out when the head start ends.`, art: ART.start });
+    return;
+  }
+  if (!pg || pg.id !== g.id) return;
+  for (const k of g.catches.slice(pg.catches.length)) {
+    pop({ kind: 'catch', kick: 'A light goes out', title: `${k.by} caught ${k.name}`, line: g.left ? `${g.left} of ${g.total} wisps still glowing` : 'That was the last wisp.', art: ART.catch }, true);
+  }
+  for (const p of b.players) { const o = a.players.find(x => x.name === p.name); if (o && !o.quit && p.quit) pop({ kind: 'quit', kick: p.role === 'seeker' ? 'A wanderer turns back' : 'A light fades', title: `${p.name} left the game`, line: '', art: p.role === 'seeker' ? ART.out : ART.catch }); }
+  if (!pg.released && g.released) pop({ kind: 'out', kick: 'Head start over', title: 'The wanderers are out', line: 'Catching is open. Stay unseen.', art: ART.out });
+  if (!pg.next && g.next) pop({ kind: 'shrink', kick: 'The zone is closing', title: `Down to ${Math.round(g.next.r * 2)} m`, line: `Wisps outside the dashed circle in ${fmt(g.warnEnd - g.clock)} give themselves away.`, art: ART.shrink });
+  else if (pg.next && pg.zone.r !== g.zone.r) pop({ kind: 'closed', kick: 'The zone has closed', title: `${Math.round(g.zone.r * 2)} m across`, line: g.next ? 'And it’s already closing again.' : '', art: ART.closed });
+  if (g.nextPing > pg.nextPing && g.released) note('A glimpse of every wisp was sent to the wanderers');
+  if ((!a.sos && b.sos) || (a.state === 'play' && b.state === 'over')) { clearPops(); return; }
+  if (a.sos && a.sos.state === 'active' && b.sos && b.sos.state === 'resolved') note(b.sos.how === 'false' ? 'False alarm. Waiting for the host' : `${b.sos.name} is safe`, 'ok');
+  if (a.sos && !b.sos && b.state === 'play') pop({ kind: 'resume', kick: 'Back on', title: 'The game resumes', line: '', art: ART.safe });
+}
+
+/* ================= keep the screen on, hide the cursor ================= */
+let wake = null;
+async function keepAwake() { try { if ('wakeLock' in navigator && !wake && document.visibilityState === 'visible') { wake = await navigator.wakeLock.request('screen'); wake.addEventListener('release', () => { wake = null; }); } } catch (e) {} }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && built) keepAwake(); });
+let idleT; document.addEventListener('mousemove', () => { document.body.classList.remove('idle'); clearTimeout(idleT); idleT = setTimeout(() => document.body.classList.add('idle'), 3000); });
+
+if (link) connect(); else setup();
+})();

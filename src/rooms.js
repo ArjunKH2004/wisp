@@ -50,6 +50,15 @@ export class Room extends DurableObject {
   socketsOf(pid) {
     return this.ctx.getWebSockets().filter(ws => ws.readyState === 1 && (ws.deserializeAttachment() || {}).pid === pid);
   }
+  tvs() { return this.ctx.getWebSockets().filter(ws => ws.readyState === 1 && (ws.deserializeAttachment() || {}).tv); }
+  /** Send everyone their own view of the room, and the TV screens theirs. */
+  push() {
+    const r = this.r; if (!r) return;
+    G.broadcast(r, this.io, this.R);
+    const tvs = this.tvs(); if (!tvs.length) return;
+    const s = JSON.stringify(G.tvView(r, this.io, this.R));
+    for (const ws of tvs) try { ws.send(s); } catch (e) {}
+  }
   anyoneOnline() { return this.ctx.getWebSockets().some(ws => ws.readyState === 1 && (ws.deserializeAttachment() || {}).pid); }
 
   used() { return this.ctx.storage.sql.exec('SELECT COALESCE(SUM(size), 0) AS s FROM files').one().s; }
@@ -171,6 +180,7 @@ export class Room extends DurableObject {
     if (typeof data !== 'string') return;
     let msg; try { msg = JSON.parse(data); } catch (e) { return; }
     const att = ws.deserializeAttachment() || {};
+    if (att.tv) return; // TV screens only watch
     // A join to a code nobody created gets a throwaway room that is never saved.
     const r = this.r || G.newRoom(att.code || '????', Date.now());
     const conn = { pid: att.pid, reply: m => { try { ws.send(JSON.stringify(m)); } catch (e) {} } };
@@ -183,10 +193,12 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ pid: res.joined, code: r.code });
     }
     if (res.left) ws.serializeAttachment({ pid: null, code: r.code });
+    if (res.tv) { ws.serializeAttachment({ tv: true, code: r.code }); conn.reply(G.tvView(r, this.io, this.R)); }
+    if (res.tvReset) for (const old of this.tvs()) try { old.close(4001, 'unlinked'); } catch (e) {}
     if (msg.t === 'sos' && r.sos) await this.remember(`sos/${r.sos.token}/`);
     if (res.changed) await this.save();
     if (res.started || res.joined) await this.schedule();
-    if (res.broadcast) G.broadcast(r, this.io, this.R);
+    if (res.broadcast) this.push();
   }
 
   async webSocketClose(ws, code) {
@@ -198,14 +210,14 @@ export class Room extends DurableObject {
   async dropped() {
     const r = this.r; if (!r || !r.host) return;
     if (!this.anyoneOnline()) { r.emptySince = Date.now(); await this.save(); await this.schedule(); }
-    G.broadcast(r, this.io, this.R);
+    this.push();
   }
 
   async alarm() {
     const r = this.r, t = Date.now();
     if (r && r.state === 'play') {
       G.tick(r, this.io, this.R);
-      G.broadcast(r, this.io, this.R);
+      this.push();
       if (++this.ticks % 10 === 0 || r.state !== 'play') await this.save();
       return this.schedule();
     }

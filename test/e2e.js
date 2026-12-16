@@ -68,8 +68,28 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await host.pg.click('#addng'); const mm = await host.pg.$('#mm'); const bb = await mm.boundingBox(); await host.pg.mouse.click(bb.x + bb.width * 0.25, bb.y + bb.height * 0.3); await sleep(600);
   await full(host.pg, OUT + '/lobby-host.png'); await full(P[1].pg, OUT + '/lobby-player.png');
   console.log('players listed:', await P[3].pg.$$eval('.pl', e => e.length));
+  // Big screen: the host gets a link and a password; a desktop opens the link and types the password.
+  await host.pg.click('#tvb'); await host.pg.waitForSelector('#tvpw'); await sleep(500);
+  const tvPw = (await host.pg.textContent('#tvpw')).trim(), tvUrl = (await host.pg.textContent('.tvlink')).trim();
+  await host.pg.screenshot({ path: OUT + '/tv-link.png' }); await host.pg.click('#mclose');
+  console.log('big screen link:', tvUrl.replace(/^[^/]+/, ''), '| password digits:', tvPw.length);
+  const tvCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  const tvp = await tvCtx.newPage();
+  const tvFrames = [];
+  tvp.on('websocket', w => w.on('framereceived', f => { if (typeof f.payload === 'string') tvFrames.push(f.payload); }));
+  tvp.on('pageerror', e => errors.push('TV: ' + e.message));
+  await tvp.goto('http://127.0.0.1:3111/tv?room=' + code);
+  await tvp.fill('#pw', '000000'); await tvp.click('.go'); await tvp.waitForSelector('.err');
+  console.log('TV with a wrong password:', (await tvp.textContent('.err')).trim());
+  await tvp.screenshot({ path: OUT + '/tv-setup.png' });
+  await tvp.fill('#pw', tvPw); await tvp.click('.go'); await tvp.waitForSelector('.stage'); await sleep(3000);
+  console.log('TV lobby:', (await tvp.textContent('.join .code')).trim(), '|', await tvp.$$eval('.roster.lobby .pl', e => e.length), 'players');
+  await tvp.screenshot({ path: OUT + '/tv-lobby.png' });
+  const tvShot = async (name, wait = 1200) => { await sleep(wait); await tvp.screenshot({ path: `${OUT}/tv-${name}.png` }); };
+  const tvPop = () => tvp.evaluate(() => [...document.querySelectorAll('#pops .pop')].map(p => p.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
   for (let i = 0; i < 6; i++) { await host.pg.click('#lp'); await sleep(250); } // a 90-minute game (108 s at test speed), so screenshots don't run it out
   await host.pg.click('#start');
+  await sleep(900); console.log('TV pop-up at start:', await tvPop()); await tvShot('start', 0);
   await sleep(1500); // the head start is only 6 s at test speed
   const pins = []; for (const p of P) pins.push(await p.pg.$$eval('.startpin', e => e.length));
   console.log('start point on game maps during head start:', pins.join(','));
@@ -91,6 +111,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await sleep(9000); // head start + first ping
   console.log('ping rings on seeker map:', await seeker.pg.evaluate(() => document.querySelectorAll('.ping').length));
   await seeker.pg.screenshot({ path: OUT + '/seeker.png' });
+  console.log('TV mid-game:', (await tvp.textContent('#phase')).replace(/\s+/g, ' ').trim(), '| pop-up:', await tvPop()); await tvShot('hunt', 0);
   // walkie-talkie between hiders
   const t = await hidersP[0].pg.$('#talk'); const tb = await t.boundingBox();
   await hidersP[0].pg.mouse.move(tb.x + 10, tb.y + 10); await hidersP[0].pg.mouse.down(); await sleep(1500); await hidersP[0].pg.mouse.up();
@@ -102,6 +123,8 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await hidersP[0].pg.click('#myqr'); const digits = (await hidersP[0].pg.textContent('.bigcode')).trim();
   await hidersP[0].pg.screenshot({ path: OUT + '/qr.png' }); await hidersP[0].pg.click('#mclose');
   await seeker.pg.click('#scan'); await sleep(800); await seeker.pg.screenshot({ path: OUT + '/scan.png' }); await seeker.pg.fill('#sc', digits); await seeker.pg.click('#scgo'); await sleep(1500);
+  console.log('TV pop-up after catch:', await tvPop()); await tvShot('catch', 0);
+  await sleep(4500); console.log('TV pop-up next:', await tvPop()); await tvShot('shrink', 0);
   console.log('after catch, chips:', await seeker.pg.textContent('#chips'));
   console.log('caught hider role:', await hidersP[0].pg.textContent('#role'));
   await hidersP[0].pg.screenshot({ path: OUT + '/spectator.png' });
@@ -110,6 +133,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await hidersP[1].pg.bringToFront();
   await hidersP[1].pg.mouse.move(sbb.x + 30, sbb.y + 30); await hidersP[1].pg.mouse.down(); await sleep(2300); await hidersP[1].pg.mouse.up();
   await sleep(5000);
+  console.log('TV during SOS:', (await tvp.textContent('#sos')).replace(/\s+/g, ' ').trim()); await tvShot('sos', 0);
   console.log('host SOS panel:', (await host.pg.textContent('#sos')).replace(/\s+/g, ' ').slice(0, 160));
   await seeker.pg.screenshot({ path: OUT + '/sos-seeker.png' });
   await hidersP[1].pg.screenshot({ path: OUT + '/sos-self.png' });
@@ -133,6 +157,11 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   // let the clock run out
   await host.pg.waitForSelector('.big', { timeout: 180000 });
   for (const p of P) console.log(p.name, 'end:', (await p.pg.textContent('.big').catch(() => '?')));
+  await sleep(1500); console.log('TV at the end:', (await tvp.textContent('#over .big')).trim()); await tvShot('over', 0);
+  { // the TV must never receive anyone's location, glimpses, catch codes or player ids
+    const bad = tvFrames.filter(f => /"(positions|pings|loc|catchCode|id|pid|token|safety|responders)"\s*:/.test(f.replace(/"game":\{"id"/g, '"game":{"gid"')));
+    console.log('TV frames:', tvFrames.length, '| frames with private data (must be 0):', bad.length);
+  }
   await sleep(7000);
   await full(host.pg, OUT + '/end.png');
   console.log('reel:', (await host.pg.textContent('#reel')).replace(/\s+/g, ' ').slice(0, 120));

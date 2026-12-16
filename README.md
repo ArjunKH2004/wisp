@@ -8,6 +8,7 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 - A battle-royale zone shrinks after each catch, and after long stretches with no catch.
 - Each team has a push-to-talk walkie-talkie. Wisps are caught by scanning their QR code.
 - You can record POV clips during the game. After the game they're put together into a highlight reel.
+- **Big screen:** in the lobby, the host taps **Big screen** to get a shareable link (`/tv?room=CODE`) and a 6-digit password. Open the link on a TV or laptop and type the password. The map of the zone fills the screen, with the clock, which wisps are still glowing and a feed beside it. Full-screen pop-ups mark every catch, zone change, head-start end, quit, SOS and the result. Both teams can see a TV, so it never gets anyone's location, glimpses or catch codes. Five wrong passwords throw the password away, and **New password** unlinks any screen already showing the room.
 - **Safety:**
   - SOS (hold 2 s or tap 3 times) pauses the game and shares your live location, camera and audio with everyone, plus a live link for your emergency contacts.
   - Silent SOS, a call-112 button and "going with a buddy".

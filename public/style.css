@@ -89,6 +89,8 @@ input[type=range]{padding:0;border:0;background:none;accent-color:var(--cyan);mi
 label.small{display:block;margin:var(--s4) 0 6px}
 
 /* lobby */
+.tvb{width:100%;margin-top:var(--s3);background:var(--surface);border-color:var(--line);color:var(--cyan)}
+.tvlink{background:var(--surface);border:1px solid var(--line-strong);border-radius:var(--r-m);padding:10px 14px;font:500 15px var(--f-mono);color:var(--cyan);word-break:break-all;max-width:min(86vw,360px)}
 .code{font:500 40px/1 var(--f-mono);letter-spacing:.12em;color:var(--cyan)}
 .pls{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:6px}
 .pl{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-s);padding:8px 10px;font-size:14px;display:flex;gap:8px;align-items:center}
