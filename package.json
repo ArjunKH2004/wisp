@@ -2,10 +2,12 @@
   "name": "wisp",
   "version": "1.0.0",
   "private": true,
-  "description": "Wisp - Stay Unseen: real-world hide and seek in the browser, on Cloudflare Workers.",
+  "description": "Wisp - Stay Unseen: real-world hide and seek in the browser, on Cloudflare Pages.",
   "scripts": {
-    "dev": "wrangler dev",
-    "deploy": "wrangler deploy",
+    "dev:rooms": "wrangler dev -c rooms/wrangler.jsonc --port 8790 --inspector-port 9230",
+    "dev": "wrangler pages dev public --port 8788",
+    "deploy:rooms": "wrangler deploy -c rooms/wrangler.jsonc",
+    "deploy:site": "wrangler pages deploy",
     "test": "node test/e2e.js",
     "vendor": "node -e \"const f=require('fs');f.mkdirSync('public/vendor',{recursive:true});for(const[a,b]of[['maplibre-gl/dist/maplibre-gl.js','maplibre-gl.js'],['maplibre-gl/dist/maplibre-gl.css','maplibre-gl.css'],['qrcode-generator/dist/qrcode.js','qrcode.js'],['jsqr/dist/jsQR.js','jsQR.js']])f.copyFileSync('node_modules/'+a,'public/vendor/'+b)\""
   },

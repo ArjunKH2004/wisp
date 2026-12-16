@@ -10,12 +10,17 @@ const OUT = process.env.SHOTS || '/tmp';
 (async () => {
   const root = path.join(__dirname, '..');
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wisp-test-'));
-  const srv = spawn(path.join(root, 'node_modules/.bin/wrangler'), ['dev', '--config', 'test/wrangler.test.jsonc', '--port', '3111', '--ip', '127.0.0.1', '--persist-to', state],
+  // Like production: the rooms Worker, and the Pages site bound to it (Wrangler links them locally).
+  const run = args => spawn(path.join(root, 'node_modules/.bin/wrangler'), args,
     { cwd: root, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' }, stdio: ['ignore', 'inherit', 'inherit'], detached: true });
-  const stop = () => { try { process.kill(-srv.pid, 'SIGTERM'); } catch (e) {} };
+  const procs = [
+    run(['dev', '--config', 'test/rooms.test.jsonc', '--port', '3112', '--inspector-port', '9312', '--ip', '127.0.0.1', '--persist-to', state]),
+    run(['pages', 'dev', 'public', '--port', '3111', '--inspector-port', '9311', '--ip', '127.0.0.1', '--persist-to', state, '--r2', 'MEDIA=wisp-media']),
+  ];
+  const stop = () => { for (const p of procs) try { process.kill(-p.pid, 'SIGTERM'); } catch (e) {} };
   process.on('exit', stop);
-  for (let i = 0; ; i++) { // wait for Wrangler to come up
-    try { const h = await (await fetch('http://127.0.0.1:3111/health')).json(); if (h.ok) break; } catch (e) {}
+  for (let i = 0; ; i++) { // wait until the site can reach a room
+    try { if ((await fetch('http://127.0.0.1:3111/api/reel?room=TEST')).ok) break; } catch (e) {}
     if (i > 120) throw new Error('Wrangler did not start'); await sleep(500);
   }
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });

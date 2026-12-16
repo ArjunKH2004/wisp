@@ -1,0 +1,19 @@
+# Cloudflare Pages settings for the Wisp site (https://<project>.pages.dev).
+name = "wisp"
+pages_build_output_dir = "./public"
+compatibility_date = "2025-11-01"
+
+[vars]
+TIME_SCALE = "1"
+
+# The game rooms run in the wisp-rooms Worker (rooms/wrangler.jsonc). Deploy that first.
+[[durable_objects.bindings]]
+name = "ROOMS"
+class_name = "Room"
+script_name = "wisp-rooms"
+
+# Optional: serve saved POV clips for the highlight reel.
+# Create an R2 bucket named wisp-media, remove the # from the 3 lines below (and the r2 line in rooms/wrangler.jsonc), then push.
+# [[r2_buckets]]
+# binding = "MEDIA"
+# bucket_name = "wisp-media"

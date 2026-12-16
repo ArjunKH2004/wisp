@@ -1,0 +1,19 @@
+// The game-room Worker for Wisp. The Pages site (wrangler.toml) binds to its Room Durable Object.
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "wisp-rooms",
+  "main": "../src/rooms.js",
+  "compatibility_date": "2025-11-01",
+  "workers_dev": false,
+  "durable_objects": {
+    "bindings": [{ "name": "ROOMS", "class_name": "Room" }]
+  },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
+  "vars": { "TIME_SCALE": "1" },
+
+  // Optional: save POV clips and SOS recordings. Create an R2 bucket named wisp-media,
+  // remove the // below (and the # lines in wrangler.toml), then push.
+  // "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "wisp-media" }],
+
+  "observability": { "enabled": true }
+}
