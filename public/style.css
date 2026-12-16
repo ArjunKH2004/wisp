@@ -2,6 +2,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.5 Rubik,system-ui,-apple-system,"Segoe UI",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
 button,.btn{font:inherit;color:inherit;cursor:pointer;border:0;border-radius:12px;min-height:44px;padding:0 16px;background:var(--panel2);display:inline-flex;align-items:center;justify-content:center;gap:6px;text-decoration:none;user-select:none;-webkit-user-select:none}
 button:focus-visible,input:focus-visible,.btn:focus-visible{outline:3px solid var(--lemon);outline-offset:2px}
 button:disabled{opacity:.4;cursor:default}
@@ -114,3 +115,4 @@ p{margin:0 0 10px}
 .desktop .qr{background:#fff;padding:12px;border-radius:16px;width:220px;margin:16px auto}
 .desktop .qr svg{width:100%;height:auto;display:block}
 .startpin{width:26px;height:26px;margin:0 auto;border-radius:50%;background:var(--lemon);color:#1c1530;font:800 16px/26px Rubik,sans-serif;text-align:center;box-shadow:0 0 0 3px rgba(255,225,77,.35),0 2px 6px rgba(0,0,0,.5)}
+.quitb{margin-left:10px;padding:4px 12px;min-height:0;font-size:13px;border-radius:99px;background:transparent;border:1px solid var(--line);color:var(--dim)}

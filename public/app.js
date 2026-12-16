@@ -31,6 +31,7 @@ if (!/^[a-f0-9]{32}$/.test(pid)) { pid = hex(16); LS.set('pid', pid); }
 const prefs = { name: LS.get('name', ''), contacts: LS.get('contacts', [{ name: '', phone: '' }, { name: '', phone: '' }]), sosMode: LS.get('sosMode', 'loud'), cam: LS.get('cam', 'environment') };
 const savePrefs = () => { LS.set('name', prefs.name); LS.set('contacts', prefs.contacts); LS.set('sosMode', prefs.sosMode); LS.set('cam', prefs.cam); };
 let room = LS.get('room', null);
+let pendingDraw = null;
 const joinParam = (new URLSearchParams(location.search).get('join') || '').toUpperCase().slice(0, 4);
 
 /* ================= connection ================= */
@@ -63,7 +64,8 @@ function onMsg(m) {
       render(); break;
     }
     case 'error': if (!S) { room = null; LS.del('room'); disconnect(); } toast(m.text, 5000); render(); break;
-    case 'draw': showDraw(m.seekers); break;
+    // The draw arrives just before the game state; show it once the game screen (and your role) is there.
+    case 'draw': pendingDraw = m.seekers; if (screen === 'play' && S.you.role) { showDraw(pendingDraw); pendingDraw = null; } break;
     case 'catchResult': toast(m.text); if (m.ok) closeModal(); break;
     case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); break;
     case 'ptt': queueAudio(m.data, m.mime, `${m.from} is talking`); break;
@@ -194,6 +196,7 @@ function render() {
     else if (want === 'over') buildEnd();
   }
   update();
+  if (pendingDraw && screen === 'play') { const d = pendingDraw; pendingDraw = null; showDraw(d); }
 }
 function update() {
   if (screen === 'lobby') updateLobby();
@@ -368,7 +371,7 @@ let gm = null, sosFrame = null;
 function buildGame() {
   startGeo(); keepAwake();
   gm = { userMovedAt: 0, zoneKey: '', fitted: false, sosKey: '', sosFlew: false, banKey: '', mainKey: '' };
-  app.innerHTML = `<div class="hud"><div class="row between"><span class="row"><b>${esc(S.code)}</b><span id="role" class="role"></span></span><b id="clock"></b></div><div class="chips" id="chips"></div></div>
+  app.innerHTML = `<div class="hud"><div class="row between"><span class="row"><b>${esc(S.code)}</b><span id="role" class="role"></span></span><span class="row"><b id="clock"></b><button id="quit" class="quitb">Quit</button></span></div><div class="chips" id="chips"></div></div>
     <div class="mapwrap"><div id="map"></div><div id="ban"></div>
       <button class="sosb" id="sosb" aria-label="SOS. Hold for 2 seconds or tap 3 times"><span>SOS</span></button>
       <button class="recenter" id="rc" aria-label="Show the whole zone">◎</button><div id="povbox"></div><div id="quiet"></div></div>
@@ -383,6 +386,7 @@ function buildGame() {
   $('#rc').onclick = () => { gm.userMovedAt = 0; fitZone(map, S.game.zone); };
   bindSos($('#sosb'));
   bindTalk($('#talk'));
+  $('#quit').onclick = confirmQuit;
   $('#rec').onclick = () => { if (pov) stopPov(); else startPov(); };
   const camLbl = () => { $('#cam').textContent = prefs.cam === 'user' ? 'Front cam' : 'Back cam'; };
   $('#cam').onclick = async () => { prefs.cam = prefs.cam === 'user' ? 'environment' : 'user'; savePrefs(); camLbl(); if (pov) { stopPov(); startPov(); } };
@@ -392,7 +396,8 @@ function gameClock() { const g = S.game; return g.clock + (g.paused || S.state !
 function updateGame() {
   if (!gm || !S || !S.game) return;
   const g = S.game, you = S.you, c = gameClock(), map = gm.map, sos = S.sos;
-  const role = you.role === 'hider' && you.caught ? 'spectator' : you.role;
+  const role = you.quit || (you.role === 'hider' && you.caught) ? 'spectator' : you.role;
+  $('#quit').hidden = role === 'spectator' || !!sos; // no quitting while an SOS is open
   const loud = sos && !(sos.pid === you.id && sos.silent);
   const r = $('#role'); r.textContent = role.toUpperCase(); r.className = 'role ' + role;
   $('#clock').textContent = g.paused && loud ? 'Paused' : fmt(g.len - c) + ' left';
@@ -412,7 +417,7 @@ function updateGame() {
     if (isHost() && S.checks && S.checks.length) { const k = S.checks[0]; b = `<div class="banner y">${esc(k.name)}'s phone has had no signal for 3 min. Check on them.<br><button data-chk="${esc(k.id)}">${esc(k.name)} is OK</button></div>`; }
     else if (!online()) b = '<div class="banner">Reconnecting to the game server…</div>';
     else if (!myLoc) b = `<div class="banner">${esc(geoErr || 'Waiting for your location…')}</div>`;
-    else if (role === 'spectator') b = '<div class="banner y">You’ve been caught. Spectating: hider lights and hider chat are off.</div>';
+    else if (role === 'spectator') b = you.quit ? '<div class="banner y">You quit this round. You’re spectating, and SOS still works.</div>' : '<div class="banner y">You’ve been caught. Spectating: hider lights and hider chat are off.</div>';
     else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. Hiders are scattering · ${fmt(g.headEnd - c)}</div>`;
     else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Seekers get your location every 30 s.</div>';
     else if (role === 'hider' && inNogo) b = '<div class="banner">This is a no-go area. Move out of it.</div>';
@@ -440,7 +445,7 @@ function updateGame() {
   if (g.start && c < g.headEnd) mark(map, 'start', g.start, START_MARK, keep);
   for (const p of S.positions || []) {
     if (p.id === you.id) continue;
-    if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? '#b9add6' : '#ffe14d') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
+    if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? '#b9add6' : '#ffe14d') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
     else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : ''), '#ff6b57') + '<div class="tri"></div>', keep);
   }
   for (const p of S.pings || []) {
@@ -466,6 +471,17 @@ function updateGame() {
 let modalCleanup = null;
 function modal(html) { closeModal(); const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal'; m.setAttribute('role', 'dialog'); m.innerHTML = html; document.body.appendChild(m); return m; }
 function closeModal() { if (modalCleanup) { const f = modalCleanup; modalCleanup = null; f(); } const m = $('#modal'); if (m) m.remove(); }
+function confirmQuit() {
+  if (!S || !S.game) return;
+  const you = S.you, seekersLeft = S.players.filter(p => p.role === 'seeker' && !p.quit).length;
+  const last = you.role === 'seeker' && seekersLeft <= 1 ? 'You’re the last seeker, so the game ends and the hiders win.'
+    : you.role === 'hider' && S.game.left <= 1 ? 'You’re the last hider still hidden, so the game ends.' : 'The game carries on without you.';
+  modal(`<h2>Quit this game?</h2><p class="dim">You’ll watch as a spectator for the rest of this round, and you can play the rematch. ${last}</p>
+    <p class="small">SOS still works after you quit.</p>
+    <div class="row"><button class="go coral" id="qyes" style="width:auto">Quit</button><button class="ghost" id="qno">Keep playing</button></div>`);
+  $('#qyes').onclick = () => { if (pov) stopPov(); send({ t: 'quit' }); closeModal(); };
+  $('#qno').onclick = closeModal;
+}
 function showMyQr() {
   const code = S.you.catchCode; if (!code) return;
   const qr = qrcode(0, 'M'); qr.addData(`HS:${S.code}:${code}`); qr.make();
@@ -528,8 +544,10 @@ function bindTalk(btn) {
 /* ---------------- POV recording and upload ---------------- */
 const POV_MAX_MS = 30000; // clips are kept in the room's storage, so they stay short
 let pov = null;
+let povStarting = false; // the camera can take a few seconds to open; ignore taps until it does
 async function startPov() {
-  if (pov || !S || !S.game) return;
+  if (pov || povStarting || !S || !S.game) return;
+  povStarting = true;
   try {
     const st = await gUM({ video: { facingMode: prefs.cam, width: { ideal: 720 } }, audio: true });
     const mime = videoMime(), mr = new MediaRecorder(st, mime ? { mimeType: mime, videoBitsPerSecond: 1000000, audioBitsPerSecond: 64000 } : {}), chunks = [];
@@ -539,6 +557,7 @@ async function startPov() {
     $('#povbox').innerHTML = `<div class="pov"><video id="pv" playsinline muted autoplay></video><b>● REC · 30 s max</b></div>`;
     const v = $('#pv'); v.srcObject = st; v.play().catch(() => {});
   } catch (e) { toast('Camera not available'); }
+  finally { povStarting = false; }
 }
 function stopPov() {
   const p = pov; if (!p) return; pov = null; clearTimeout(p.timer);
@@ -566,7 +585,8 @@ function bindSos(btn) {
   const fire = () => { clear(); taps = []; if (S && S.state === 'play' && !S.sos) { send({ t: 'sos', silent: prefs.sosMode === 'silent' }); vibrate(prefs.sosMode === 'silent' ? 0 : [100, 50, 100]); } };
   const tapOnce = () => { const n = performance.now(); taps = taps.filter(t => n - t < 1300); taps.push(n); if (taps.length >= 3) fire(); };
   btn.addEventListener('pointerdown', e => { e.preventDefault(); if (btn.disabled) return; st = performance.now(); clearInterval(iv); iv = setInterval(() => { const p = (performance.now() - st) / 2000; btn.style.setProperty('--p', Math.min(100, p * 100) + '%'); if (p >= 1) fire(); }, 30); });
-  const up = () => { if (!iv) return; const held = performance.now() - st; clear(); if (held < 400) tapOnce(); };
+  // Also fire on release after a full 2 s hold, in case the timer was slowed down (busy or throttled phone).
+  const up = () => { if (!iv) return; const held = performance.now() - st; clear(); if (held >= 2000) fire(); else if (held < 400) tapOnce(); };
   btn.addEventListener('pointerup', up); btn.addEventListener('pointerleave', up); btn.addEventListener('pointercancel', up);
   btn.addEventListener('click', e => { if (e.detail === 0) tapOnce(); }); // keyboard
   btn.addEventListener('contextmenu', e => e.preventDefault());
@@ -680,7 +700,7 @@ function buildEnd() {
   app.innerHTML = `<div class="scroll">
     <div class="small">Game over · ${fmt(g.clock)} played</div>
     <div class="big" style="color:${w === 'hiders' ? 'var(--lemon)' : 'var(--coral)'}">${head}</div>
-    <p class="dim">${w === 'sos' ? 'The host ended the game after an SOS.' : left.length ? 'Still hidden: ' + left.map(esc).join(', ') : 'Every hider was found.'}</p>
+    <p class="dim">${g.why ? esc(g.why) + '. ' : ''}${w === 'sos' ? 'The host ended the game after an SOS.' : left.length ? 'Still hidden: ' + left.map(esc).join(', ') : 'Every hider was found.'}</p>
     <div id="safety"></div>
     <h3>Highlight reel</h3><div id="reel"><p class="small">Collecting everyone’s clips…</p></div>
     <h3>Caught, in order</h3>

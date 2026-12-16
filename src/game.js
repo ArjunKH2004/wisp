@@ -51,6 +51,7 @@ function cleanName(s) { return String(s || '').replace(/[\u0000-\u001f<>]/g, '')
 const all = r => Object.values(r.players);
 const hiders = r => all(r).filter(p => p.role === 'hider');
 const seekers = r => all(r).filter(p => p.role === 'seeker');
+const activeSeekers = r => seekers(r).filter(p => !p.quit);
 const inNogo = (r, pt) => r.settings.nogo.some(n => distM(pt, n) < n.r);
 function log(r, text) { if (r.game) { r.game.log.unshift({ c: r.game.clock, text }); r.game.log.length = Math.min(r.game.log.length, 20); } }
 function slog(r, io, text) { r.safety.push({ at: io.now(), text }); }
@@ -69,7 +70,7 @@ function startGame(r, io, R) {
   for (const p of ps) {
     p.role = chosen.has(p.id) ? 'seeker' : 'hider';
     if (p.role === 'seeker') r.seekerCount[p.id] = (r.seekerCount[p.id] || 0) + 1;
-    p.caught = false; p.ping = null; p.lastPen = -1e12; p.partner = null; p.alerted = false;
+    p.caught = false; p.quit = false; p.ping = null; p.lastPen = -1e12; p.partner = null; p.alerted = false;
     let c; do { c = String(io.randomInt(1000, 10000)); } while (codes.has(c)); codes.add(c); p.catchCode = c;
   }
   if (s.night) { // hiders move in pairs at night
@@ -98,10 +99,10 @@ function startShrink(r, R, pct, why) {
   log(r, `${why === 'catch' ? 'Catch!' : 'No catch for 7 min.'} Zone shrinks ${Math.round(pct * 100)}% in ${fmt(warn)}`);
 }
 
-function endGame(r, io, winner) {
+function endGame(r, io, winner, why) {
   const g = r.game; if (!g || g.over) return;
-  g.over = winner; g.endedAt = io.now(); r.state = 'over';
-  log(r, winner === 'seekers' ? 'Every hider caught' : winner === 'sos' ? 'Game ended for safety' : 'Time’s up');
+  g.over = winner; g.why = why || null; g.endedAt = io.now(); r.state = 'over';
+  log(r, why || (winner === 'seekers' ? 'Every hider caught' : winner === 'sos' ? 'Game ended for safety' : 'Time’s up'));
 }
 
 /** Advance the game by real time. Call about once a second while the room is playing. */
@@ -112,7 +113,7 @@ export function tick(r, io, R) {
   // Offline check runs on real time, even while paused.
   for (const p of all(r)) {
     const silent = t - p.lastSeen;
-    if (silent >= R.offlineAlert && !p.alerted && !(p.role === 'hider' && p.caught)) {
+    if (silent >= R.offlineAlert && !p.alerted && !p.quit && !(p.role === 'hider' && p.caught)) {
       p.alerted = true; slog(r, io, `${p.name} had no signal for 3 min. Host asked to check on them`);
     }
     if (silent < 15e3 && p.alerted) { p.alerted = false; slog(r, io, `${p.name} back online`); }
@@ -147,23 +148,23 @@ export function view(r, io, R, me) {
   const rules = { maxPlayers: R.maxPlayers, headStart: R.headStart, noCatchShrink: R.noCatchShrink, catchShrinkPct: R.catchShrinkPct,
     timeShrinkPct: R.timeShrinkPct, penaltyPing: R.penaltyPing, offlineAlert: R.offlineAlert, darkAfter: R.darkAfter, minRadius: R.minRadius, walk: R.walk };
   const players = all(r).map(p => ({ id: p.id, name: p.name, role: r.state === 'lobby' ? null : p.role,
-    caught: !!p.caught, online: io.isOnline(p.id), host: p.id === r.host,
+    caught: !!p.caught, quit: !!p.quit, online: io.isOnline(p.id), host: p.id === r.host,
     seekerTimes: r.seekerCount[p.id] || 0, hasLoc: !!p.loc }));
   const out = { t: 'state', serverNow: t, code: r.code, state: r.state, settings: s, players, rules,
-    you: { id: me.id, name: me.name, role: r.state === 'lobby' ? null : me.role, caught: !!me.caught, host: isHost,
+    you: { id: me.id, name: me.name, role: r.state === 'lobby' ? null : me.role, caught: !!me.caught, quit: !!me.quit, host: isHost,
       catchCode: r.state === 'play' && me.role === 'hider' && !me.caught ? me.catchCode : null,
       partner: me.partner ? (r.players[me.partner] || {}).name || null : null } };
   if (g) {
     out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, zone: g.zone, next: g.next, start: g.start,
       warnEnd: g.warnEnd, lastTrig: g.lastTrig, noCatch: R.noCatchShrink, log: g.log.slice(0, 6), catches: g.catches,
-      over: g.over, startedAt: g.startedAt, paused: !!r.sos,
+      over: g.over, why: g.why || null, startedAt: g.startedAt, paused: !!r.sos,
       left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length };
     const pos = [];
     const fresh = p => p.loc && t - p.locAt < R.darkAfter;
     if (r.state === 'play') {
       if (me.role === 'hider' && !me.caught) {
-        for (const h of hiders(r)) if (h.loc) pos.push({ id: h.id, name: h.name, lat: h.loc.lat, lng: h.loc.lng, kind: 'hider', caught: h.caught, dark: !fresh(h), partner: h.id === me.partner });
-      } else if (me.role === 'seeker') {
+        for (const h of hiders(r)) if (h.loc) pos.push({ id: h.id, name: h.name, lat: h.loc.lat, lng: h.loc.lng, kind: 'hider', caught: h.caught, quit: !!h.quit, dark: !fresh(h), partner: h.id === me.partner });
+      } else if (me.role === 'seeker' && !me.quit) {
         for (const k of seekers(r)) if (k.loc) pos.push({ id: k.id, name: k.name, lat: k.loc.lat, lng: k.loc.lng, kind: 'seeker', dark: !fresh(k) });
         out.pings = hiders(r).filter(h => !h.caught && h.ping).map(h => ({ id: h.id, name: h.name, ...h.ping }));
       }
@@ -252,7 +253,7 @@ export function handle(r, io, R, conn, msg) {
       return { ...changed, started: true };
     }
     case 'catch': {
-      if (r.state !== 'play' || r.sos || p.role !== 'seeker' || !g.released) { io.send(p.id, { t: 'catchResult', ok: false, text: 'You can’t catch anyone right now.' }); return {}; }
+      if (r.state !== 'play' || r.sos || p.role !== 'seeker' || p.quit || !g.released) { io.send(p.id, { t: 'catchResult', ok: false, text: 'You can’t catch anyone right now.' }); return {}; }
       const m = String(msg.code || '').match(/(\d{4})/);
       const h = m && hiders(r).find(x => !x.caught && x.catchCode === m[1]);
       if (!h) { io.send(p.id, { t: 'catchResult', ok: false, text: 'That code doesn’t match any hider still in the game.' }); return {}; }
@@ -265,8 +266,8 @@ export function handle(r, io, R, conn, msg) {
     }
     case 'ptt': { // walkie-talkie: relayed only to your own team
       if (r.state !== 'play' || typeof msg.data !== 'string' || msg.data.length > 600000) return {};
-      if (p.role === 'hider' && p.caught) return {};
-      for (const o of all(r)) if (o.id !== p.id && o.role === p.role && !(o.role === 'hider' && o.caught)) io.send(o.id, { t: 'ptt', from: p.name, data: msg.data, mime: String(msg.mime || '').slice(0, 60) });
+      if (p.quit || (p.role === 'hider' && p.caught)) return {};
+      for (const o of all(r)) if (o.id !== p.id && o.role === p.role && !o.quit && !(o.role === 'hider' && o.caught)) io.send(o.id, { t: 'ptt', from: p.name, data: msg.data, mime: String(msg.mime || '').slice(0, 60) });
       return {};
     }
     case 'sos': {
@@ -321,8 +322,23 @@ export function handle(r, io, R, conn, msg) {
     case 'rematch': {
       if (!isHost || r.state !== 'over') return {};
       r.state = 'lobby'; r.game = null; r.sos = null;
-      for (const o of all(r)) { o.role = null; o.caught = false; o.ping = null; o.partner = null; }
+      for (const o of all(r)) { o.role = null; o.caught = false; o.quit = false; o.ping = null; o.partner = null; }
       for (const o of all(r)) if (!io.isOnline(o.id)) delete r.players[o.id];
+      return changed;
+    }
+    case 'quit': { // leave this round but stay in the room as a spectator
+      if (r.state !== 'play' || p.quit || !p.role) return {};
+      if (p.role === 'hider' && p.caught) return {};
+      if (r.sos) { io.send(p.id, { t: 'error', text: 'You can’t quit while an SOS is open.' }); return {}; }
+      p.quit = true;
+      if (p.role === 'hider') {
+        p.caught = true; p.ping = null; // out of the game: their light goes off and seekers stop getting pings
+        log(r, `${p.name} quit`);
+        if (hiders(r).every(x => x.caught)) endGame(r, io, 'seekers', `${p.name}, the last hider, quit`);
+      } else {
+        log(r, `${p.name} (seeker) quit`);
+        if (!activeSeekers(r).length) endGame(r, io, 'hiders', `${p.name}, the last seeker, quit`);
+      }
       return changed;
     }
     case 'leave': {

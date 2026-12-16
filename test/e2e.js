@@ -5,6 +5,12 @@ const { spawn } = require('child_process');
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
+// Whole-screen screenshot of a scrolling page: grow the viewport to fit, then put it back.
+const full = async (pg, file) => {
+  const h = await pg.evaluate(() => { const el = document.querySelector('.scroll'); return el ? el.scrollHeight + 40 : innerHeight; });
+  await pg.setViewportSize({ width: 390, height: Math.max(780, Math.min(h, 4000)) }); await new Promise(r => setTimeout(r, 800));
+  await pg.screenshot({ path: file }); await pg.setViewportSize({ width: 390, height: 780 });
+};
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const OUT = process.env.SHOTS || '/tmp';
 const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
@@ -60,19 +66,23 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   console.log('start point in lobby:', await host.pg.$$eval('.startpin', e => e.length), 'host,', await P[1].pg.$$eval('.startpin', e => e.length), 'player |', (await P[1].pg.textContent('#areactl')).trim().slice(0, 60));
   await host.pg.screenshot({ path: OUT + '/lobby.png' });
   await host.pg.click('#addng'); const mm = await host.pg.$('#mm'); const bb = await mm.boundingBox(); await host.pg.mouse.click(bb.x + bb.width * 0.25, bb.y + bb.height * 0.3); await sleep(600);
-  await host.pg.screenshot({ path: OUT + '/lobby.png' });
+  await full(host.pg, OUT + '/lobby-host.png'); await full(P[1].pg, OUT + '/lobby-player.png');
   console.log('players listed:', await P[3].pg.$$eval('.pl', e => e.length));
+  for (let i = 0; i < 6; i++) { await host.pg.click('#lp'); await sleep(250); } // a 90-minute game (108 s at test speed), so screenshots don't run it out
   await host.pg.click('#start');
   await sleep(1500); // the head start is only 6 s at test speed
   const pins = []; for (const p of P) pins.push(await p.pg.$$eval('.startpin', e => e.length));
   console.log('start point on game maps during head start:', pins.join(','));
   await sleep(2000);
+  for (const p of P) await p.pg.screenshot({ path: `${OUT}/draw-${p.name}.png` });
   for (const p of P) { const b = await p.pg.$('#dgo'); if (b) await b.click(); }
   await sleep(500);
   const roles = [];
   for (const p of P) roles.push(await p.pg.textContent('#role'));
   console.log('roles', roles);
   const seeker = P[roles.indexOf('SEEKER')], hidersP = P.filter((_, i) => roles[i] === 'HIDER');
+  fs.renameSync(`${OUT}/draw-${seeker.name}.png`, OUT + '/draw-seeker.png'); fs.renameSync(`${OUT}/draw-${hidersP[0].name}.png`, OUT + '/draw-hider.png');
+  for (const p of P) try { fs.unlinkSync(`${OUT}/draw-${p.name}.png`); } catch (e) {}
   await hidersP[0].pg.screenshot({ path: OUT + '/hider.png' });
   // privacy check: seekers must never receive live hider positions
   const leak = await seeker.pg.evaluate(() => [...document.querySelectorAll('.light')].length);
@@ -85,15 +95,19 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   const t = await hidersP[0].pg.$('#talk'); const tb = await t.boundingBox();
   await hidersP[0].pg.mouse.move(tb.x + 10, tb.y + 10); await hidersP[0].pg.mouse.down(); await sleep(1500); await hidersP[0].pg.mouse.up();
   // POV clip from the seeker
-  await seeker.pg.click('#rec'); await sleep(3000); await seeker.pg.click('#rec'); await sleep(1500);
+  await seeker.pg.click('#rec'); await sleep(1000); console.log('recording:', (await seeker.pg.textContent('#povbox')).trim() || '(nothing)');
+  await sleep(2000); await seeker.pg.click('#rec'); await sleep(1500);
+  console.log('after recording, toast:', await seeker.pg.evaluate(() => [...document.querySelectorAll('.toast')].map(t => t.textContent).join(' | ') || '(none)'));
   // catch: hider shows QR, seeker types the code
   await hidersP[0].pg.click('#myqr'); const digits = (await hidersP[0].pg.textContent('.bigcode')).trim();
   await hidersP[0].pg.screenshot({ path: OUT + '/qr.png' }); await hidersP[0].pg.click('#mclose');
-  await seeker.pg.click('#scan'); await sleep(800); await seeker.pg.fill('#sc', digits); await seeker.pg.click('#scgo'); await sleep(1500);
+  await seeker.pg.click('#scan'); await sleep(800); await seeker.pg.screenshot({ path: OUT + '/scan.png' }); await seeker.pg.fill('#sc', digits); await seeker.pg.click('#scgo'); await sleep(1500);
   console.log('after catch, chips:', await seeker.pg.textContent('#chips'));
   console.log('caught hider role:', await hidersP[0].pg.textContent('#role'));
+  await hidersP[0].pg.screenshot({ path: OUT + '/spectator.png' });
   // SOS from the second hider (hold 2 s)
   const sb = await hidersP[1].pg.$('#sosb'); const sbb = await sb.boundingBox();
+  await hidersP[1].pg.bringToFront();
   await hidersP[1].pg.mouse.move(sbb.x + 30, sbb.y + 30); await hidersP[1].pg.mouse.down(); await sleep(2300); await hidersP[1].pg.mouse.up();
   await sleep(5000);
   console.log('host SOS panel:', (await host.pg.textContent('#sos')).replace(/\s+/g, ' ').slice(0, 160));
@@ -111,14 +125,19 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await host.pg.click('#hsafe'); await sleep(1500);
   await host.pg.click('#resume'); await sleep(1500);
   console.log('game resumed, host clock:', await host.pg.textContent('#clock'));
+  // a hider quits: confirm dialog, then they spectate and the game carries on
+  await hidersP[1].pg.click('#quit'); await sleep(400); await hidersP[1].pg.screenshot({ path: OUT + '/quit-confirm.png' });
+  console.log('quit dialog:', (await hidersP[1].pg.textContent('#modal')).replace(/\s+/g, ' ').slice(0, 110));
+  await hidersP[1].pg.click('#qyes'); await sleep(1500);
+  console.log('after quitting:', await hidersP[1].pg.textContent('#role'), '| state', await host.pg.evaluate(() => document.querySelector('#clock') ? 'playing' : 'ended'), '| quit button hidden:', await hidersP[1].pg.$eval('#quit', b => b.hidden));
   // let the clock run out
-  await sleep(70000);
+  await host.pg.waitForSelector('.big', { timeout: 180000 });
   for (const p of P) console.log(p.name, 'end:', (await p.pg.textContent('.big').catch(() => '?')));
   await sleep(7000);
-  await host.pg.screenshot({ path: OUT + '/end.png', fullPage: true });
+  await full(host.pg, OUT + '/end.png');
   console.log('reel:', (await host.pg.textContent('#reel')).replace(/\s+/g, ' ').slice(0, 120));
   { // clips come back from the room's storage, whole and in byte ranges (for seeking)
-    await host.pg.click('#play'); await sleep(500);
+    await host.pg.click('#play', { timeout: 5000 }); await sleep(500);
     const src = await host.pg.$eval('#stage video', v => v.src);
     const whole = await fetch(src), body = new Uint8Array(await whole.arrayBuffer());
     const part = await fetch(src, { headers: { Range: 'bytes=10-109' } }), pb = new Uint8Array(await part.arrayBuffer());
