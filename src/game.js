@@ -1,0 +1,369 @@
+// Wisp - Stay Unseen: the game rules for one room.
+// Pure logic over a plain, JSON-serialisable room object. The host environment (the Cloudflare
+// Durable Object in worker.js) owns connections, storage and timers, and passes them in as `io`:
+//   io.now()                 current time in ms
+//   io.send(pid, msg)        send a message to one player, if connected
+//   io.isOnline(pid)         whether that player has an open connection
+//   io.hex(bytes)            random hex string
+//   io.randomInt(lo, hi)     random integer in [lo, hi)
+//   io.sosMedia(token, kind, data, t)   keep a piece of the live SOS feed (optional)
+
+export const MAX_PLAYERS = 15;
+
+export function makeRules(scale = 1) {
+  const MIN = 60e3 * scale;
+  return {
+    MIN, SCALE: scale,
+    maxPlayers: MAX_PLAYERS,
+    headStart: 5 * MIN,
+    noCatchShrink: 7 * MIN,
+    catchShrinkPct: 0.20,
+    timeShrinkPct: 0.15,
+    penaltyPing: MIN / 2,
+    offlineAlert: Math.max(3 * MIN, 25e3),
+    darkAfter: Math.max(MIN, 15e3),
+    minRadius: 60,
+    walk: 1.4,
+  };
+}
+
+/* ---------------- geometry (metres around a reference point) ---------------- */
+const M_LAT = 110540;
+const mLng = lat => 111320 * Math.cos(lat * Math.PI / 180);
+export function distM(a, b) {
+  const dy = (a.lat - b.lat) * M_LAT, dx = (a.lng - b.lng) * mLng((a.lat + b.lat) / 2);
+  return Math.hypot(dx, dy);
+}
+function offset(p, dxM, dyM) { return { lat: p.lat + dyM / M_LAT, lng: p.lng + dxM / mLng(p.lat) }; }
+function randIn(c, r) { const a = Math.random() * 2 * Math.PI, d = Math.sqrt(Math.random()) * r; return offset(c, Math.cos(a) * d, Math.sin(a) * d); }
+export function fmt(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); }
+
+/* ---------------- room ---------------- */
+export function defaultSettings() {
+  return { seekers: 1, fair: true, night: false, lenMin: 60, pingMin: 5, area: null, nogo: [], emergency: '112' };
+}
+export function newRoom(code, t) {
+  return { code, host: null, players: {}, settings: defaultSettings(), state: 'lobby', game: null, sos: null,
+    seekerCount: {}, safety: [], created: t, emptySince: null, live: {}, clips: {} };
+}
+function cleanName(s) { return String(s || '').replace(/[\u0000-\u001f<>]/g, '').trim().slice(0, 20) || 'Player'; }
+
+const all = r => Object.values(r.players);
+const hiders = r => all(r).filter(p => p.role === 'hider');
+const seekers = r => all(r).filter(p => p.role === 'seeker');
+const inNogo = (r, pt) => r.settings.nogo.some(n => distM(pt, n) < n.r);
+function log(r, text) { if (r.game) { r.game.log.unshift({ c: r.game.clock, text }); r.game.log.length = Math.min(r.game.log.length, 20); } }
+function slog(r, io, text) { r.safety.push({ at: io.now(), text }); }
+function toAll(r, io, msg, exceptPid) { for (const p of all(r)) if (p.id !== exceptPid) io.send(p.id, msg); }
+
+/* ---------------- game rules ---------------- */
+function startGame(r, io, R) {
+  const s = r.settings, ps = all(r);
+  if (ps.length < 3) return 'Need at least 3 players.';
+  if (ps.length < s.seekers + 2) return 'Need at least 2 hiders.';
+  if (!s.area) return 'Set the play area first.';
+  // Seeker draw happens here on the server. Fair rotation favours people who have been seeker least.
+  const pool = ps.map(p => ({ p, c: s.fair ? (r.seekerCount[p.id] || 0) : 0, x: Math.random() })).sort((a, b) => a.c - b.c || a.x - b.x);
+  const chosen = new Set(pool.slice(0, s.seekers).map(o => o.p.id));
+  const codes = new Set();
+  for (const p of ps) {
+    p.role = chosen.has(p.id) ? 'seeker' : 'hider';
+    if (p.role === 'seeker') r.seekerCount[p.id] = (r.seekerCount[p.id] || 0) + 1;
+    p.caught = false; p.ping = null; p.lastPen = -1e12; p.partner = null; p.alerted = false;
+    let c; do { c = String(io.randomInt(1000, 10000)); } while (codes.has(c)); codes.add(c); p.catchCode = c;
+  }
+  if (s.night) { // hiders move in pairs at night
+    const hs = hiders(r).sort(() => Math.random() - 0.5);
+    for (let i = 0; i + 1 < hs.length; i += 2) { hs[i].partner = hs[i + 1].id; hs[i + 1].partner = hs[i].id; }
+  }
+  const t = io.now();
+  r.game = { id: io.hex(6), startedAt: t, clock: 0, last: t, len: s.lenMin * R.MIN, headEnd: R.headStart, pingEvery: s.pingMin * R.MIN,
+    nextPing: R.headStart + s.pingMin * R.MIN, zone: { ...s.area }, next: null, warnEnd: 0, queue: [], lastTrig: R.headStart,
+    released: false, log: [], catches: [], over: null, endedAt: null };
+  r.sos = null; r.state = 'play'; r.safety = [];
+  log(r, s.night ? 'Night game. Hiders, go in pairs! Head start: 5 min' : 'Hiders, go! Head start: 5 min');
+  return null;
+}
+
+function shrink(r, R, pct, why) { const g = r.game; if (g.next) g.queue.push([pct, why]); else startShrink(r, R, pct, why); }
+function startShrink(r, R, pct, why) {
+  const g = r.game, z = g.zone, nr = Math.max(R.minRadius, z.r * (1 - pct));
+  if (nr >= z.r - 1) return;
+  // Battle-royale style: the new circle lands at a random spot fully inside the old one, never centred on a no-go area.
+  let c = { lat: z.lat, lng: z.lng };
+  for (let i = 0; i < 40; i++) { c = randIn(z, z.r - nr); if (!inNogo(r, c)) break; }
+  const far = distM(c, z) + z.r - nr;
+  const warn = Math.min(4 * R.MIN, Math.max(2 * R.MIN, (far / R.walk + 30) * 1000 * R.SCALE));
+  g.next = { lat: c.lat, lng: c.lng, r: nr }; g.warnEnd = g.clock + warn;
+  log(r, `${why === 'catch' ? 'Catch!' : 'No catch for 7 min.'} Zone shrinks ${Math.round(pct * 100)}% in ${fmt(warn)}`);
+}
+
+function endGame(r, io, winner) {
+  const g = r.game; if (!g || g.over) return;
+  g.over = winner; g.endedAt = io.now(); r.state = 'over';
+  log(r, winner === 'seekers' ? 'Every hider caught' : winner === 'sos' ? 'Game ended for safety' : 'Time’s up');
+}
+
+/** Advance the game by real time. Call about once a second while the room is playing. */
+export function tick(r, io, R) {
+  const g = r.game, t = io.now();
+  if (!g || r.state !== 'play') return;
+  const dt = Math.min(t - g.last, 10e3); g.last = t; // cap: a long gap (restart) must not skip the game ahead
+  // Offline check runs on real time, even while paused.
+  for (const p of all(r)) {
+    const silent = t - p.lastSeen;
+    if (silent >= R.offlineAlert && !p.alerted && !(p.role === 'hider' && p.caught)) {
+      p.alerted = true; slog(r, io, `${p.name} had no signal for 3 min. Host asked to check on them`);
+    }
+    if (silent < 15e3 && p.alerted) { p.alerted = false; slog(r, io, `${p.name} back online`); }
+  }
+  if (r.sos) return; // game clock frozen during an SOS
+  g.clock += dt;
+  if (!g.released && g.clock >= g.headEnd) { g.released = true; log(r, 'Head start over. Seekers are out'); }
+  const z = g.zone, live = hiders(r).filter(h => !h.caught);
+  if (g.clock >= g.nextPing) {
+    for (const h of live) {
+      const dark = !h.loc || t - h.locAt > R.darkAfter;
+      h.ping = dark ? (h.ping ? { ...h.ping, dark: true } : null) : { lat: h.loc.lat, lng: h.loc.lng, c: g.clock };
+    }
+    g.nextPing += g.pingEvery; log(r, 'Snapshot of every hider sent to seekers');
+  }
+  if (g.released) for (const h of live) {
+    if (h.loc && t - h.locAt < R.darkAfter && distM(h.loc, z) > z.r && g.clock - h.lastPen >= R.penaltyPing) {
+      h.ping = { lat: h.loc.lat, lng: h.loc.lng, c: g.clock, pen: true }; h.lastPen = g.clock;
+    }
+  }
+  if (g.next && g.clock >= g.warnEnd) {
+    g.zone = g.next; g.next = null; log(r, `Zone closed in · ${Math.round(g.zone.r * 2)} m across`);
+    if (g.queue.length) { const q = g.queue.shift(); startShrink(r, R, q[0], q[1]); }
+  }
+  if (g.released && g.clock - g.lastTrig >= R.noCatchShrink) { g.lastTrig = g.clock; shrink(r, R, R.timeShrinkPct, 'time'); }
+  if (g.clock >= g.len) endGame(r, io, 'hiders');
+}
+
+/* ---------------- what each player is allowed to see ---------------- */
+export function view(r, io, R, me) {
+  const t = io.now(), g = r.game, s = r.settings, isHost = me.id === r.host;
+  const rules = { maxPlayers: R.maxPlayers, headStart: R.headStart, noCatchShrink: R.noCatchShrink, catchShrinkPct: R.catchShrinkPct,
+    timeShrinkPct: R.timeShrinkPct, penaltyPing: R.penaltyPing, offlineAlert: R.offlineAlert, darkAfter: R.darkAfter, minRadius: R.minRadius, walk: R.walk };
+  const players = all(r).map(p => ({ id: p.id, name: p.name, role: r.state === 'lobby' ? null : p.role,
+    caught: !!p.caught, online: io.isOnline(p.id), host: p.id === r.host,
+    seekerTimes: r.seekerCount[p.id] || 0, hasLoc: !!p.loc }));
+  const out = { t: 'state', serverNow: t, code: r.code, state: r.state, settings: s, players, rules,
+    you: { id: me.id, name: me.name, role: r.state === 'lobby' ? null : me.role, caught: !!me.caught, host: isHost,
+      catchCode: r.state === 'play' && me.role === 'hider' && !me.caught ? me.catchCode : null,
+      partner: me.partner ? (r.players[me.partner] || {}).name || null : null } };
+  if (g) {
+    out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, zone: g.zone, next: g.next,
+      warnEnd: g.warnEnd, lastTrig: g.lastTrig, noCatch: R.noCatchShrink, log: g.log.slice(0, 6), catches: g.catches,
+      over: g.over, startedAt: g.startedAt, paused: !!r.sos,
+      left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length };
+    const pos = [];
+    const fresh = p => p.loc && t - p.locAt < R.darkAfter;
+    if (r.state === 'play') {
+      if (me.role === 'hider' && !me.caught) {
+        for (const h of hiders(r)) if (h.loc) pos.push({ id: h.id, name: h.name, lat: h.loc.lat, lng: h.loc.lng, kind: 'hider', caught: h.caught, dark: !fresh(h), partner: h.id === me.partner });
+      } else if (me.role === 'seeker') {
+        for (const k of seekers(r)) if (k.loc) pos.push({ id: k.id, name: k.name, lat: k.loc.lat, lng: k.loc.lng, kind: 'seeker', dark: !fresh(k) });
+        out.pings = hiders(r).filter(h => !h.caught && h.ping).map(h => ({ id: h.id, name: h.name, ...h.ping }));
+      }
+    }
+    out.positions = pos;
+  }
+  if (r.sos) {
+    const sp = r.players[r.sos.pid];
+    out.sos = { pid: r.sos.pid, name: sp ? sp.name : '?', state: r.sos.state, how: r.sos.how, silent: r.sos.silent,
+      since: r.sos.since, going: r.sos.going.map(i => (r.players[i] || {}).name).filter(Boolean),
+      youAreGoing: r.sos.going.includes(me.id) };
+    // During an SOS everybody sees the player in trouble, and the responders, live.
+    if (sp && sp.loc) out.sos.loc = { lat: sp.loc.lat, lng: sp.loc.lng, acc: sp.acc, at: sp.locAt };
+    out.sos.responders = r.sos.going.map(i => r.players[i]).filter(p => p && p.loc && p.id !== me.id).map(p => ({ name: p.name, lat: p.loc.lat, lng: p.loc.lng }));
+    if (me.id === r.sos.pid) out.sos.token = r.sos.token;
+  }
+  if (isHost) {
+    out.checks = r.state === 'play' ? all(r).filter(p => p.alerted).map(p => ({ id: p.id, name: p.name })) : [];
+    out.safety = r.safety;
+  }
+  if (r.state === 'over') out.safetyCount = r.safety.length;
+  return out;
+}
+export function broadcast(r, io, R) { for (const p of all(r)) if (io.isOnline(p.id)) io.send(p.id, view(r, io, R, p)); }
+
+/**
+ * Handle one message from a connection. `conn.pid` is the player behind it (null before they join);
+ * `conn.reply(msg)` answers that connection directly. Returns what changed:
+ *   { joined: pid }   the connection now belongs to this player
+ *   { changed: true } room state changed and should be saved
+ */
+export function handle(r, io, R, conn, msg) {
+  const t = io.now();
+  if (msg.t === 'create' || msg.t === 'join') {
+    const pid = typeof msg.pid === 'string' && /^[a-f0-9]{32}$/.test(msg.pid) ? msg.pid : io.hex(16);
+    if (msg.t === 'create' && !r.host) r.host = pid;
+    if (!r.host) { conn.reply({ t: 'error', text: 'No room with that code.' }); return {}; }
+    let p = r.players[pid];
+    if (!p) {
+      if (all(r).length >= R.maxPlayers) { conn.reply({ t: 'error', text: 'This room is full (15 players).' }); return {}; }
+      if (r.state !== 'lobby') { conn.reply({ t: 'error', text: 'This game has already started. Wait for the next round.' }); return {}; }
+      p = { id: pid, name: cleanName(msg.name), role: null, caught: false, loc: null, locAt: 0, lastSeen: t };
+      r.players[pid] = p;
+    } else if (msg.name) p.name = cleanName(msg.name);
+    p.lastSeen = t; r.emptySince = null;
+    conn.reply({ t: 'joined', pid, code: r.code });
+    return { joined: pid, changed: true, broadcast: true };
+  }
+  const p = conn.pid && r.players[conn.pid];
+  if (!p) return {};
+  p.lastSeen = t;
+  const isHost = p.id === r.host, g = r.game;
+  const changed = { changed: true, broadcast: true };
+  switch (msg.t) {
+    case 'loc': {
+      const lat = +msg.lat, lng = +msg.lng;
+      if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return {};
+      const first = !p.loc;
+      p.loc = { lat, lng }; p.acc = Math.min(+msg.acc || 0, 9999); p.locAt = t;
+      // Lobby lists who has location; everything else is sent with the next tick.
+      return first ? changed : {};
+    }
+    case 'hb': return {};
+    case 'settings': {
+      if (!isHost || r.state !== 'lobby') return {};
+      const s = r.settings, x = msg.patch || {};
+      if ('seekers' in x) s.seekers = Math.max(1, Math.min(3, x.seekers | 0));
+      if ('fair' in x) s.fair = !!x.fair;
+      if ('night' in x) { s.night = !!x.night; s.lenMin = s.night ? 40 : 60; if (s.area) s.area.r = s.night ? 300 : 450; }
+      if ('lenMin' in x) s.lenMin = Math.max(10, Math.min(180, x.lenMin | 0));
+      if ('pingMin' in x) s.pingMin = Math.max(1, Math.min(15, x.pingMin | 0));
+      if ('emergency' in x) s.emergency = String(x.emergency).replace(/[^0-9+]/g, '').slice(0, 6) || '112';
+      if ('area' in x && x.area) { const a = x.area; if (isFinite(a.lat) && isFinite(a.lng)) s.area = { lat: +a.lat, lng: +a.lng, r: Math.max(100, Math.min(3000, +a.r || 450)) }; }
+      if ('nogoAdd' in x && s.nogo.length < 12) { const n = x.nogoAdd; if (n && isFinite(n.lat) && isFinite(n.lng)) s.nogo.push({ id: io.hex(4), lat: +n.lat, lng: +n.lng, r: Math.max(10, Math.min(300, +n.r || 40)) }); }
+      if ('nogoRemove' in x) s.nogo = s.nogo.filter(n => n.id !== x.nogoRemove);
+      s.seekers = Math.min(s.seekers, Math.max(1, Math.min(3, all(r).length - 2)));
+      return changed;
+    }
+    case 'start': {
+      if (!isHost || r.state !== 'lobby') return {};
+      const err = startGame(r, io, R);
+      if (err) { io.send(p.id, { t: 'error', text: err }); return {}; }
+      toAll(r, io, { t: 'draw', seekers: seekers(r).map(k => k.name) });
+      return { ...changed, started: true };
+    }
+    case 'catch': {
+      if (r.state !== 'play' || r.sos || p.role !== 'seeker' || !g.released) { io.send(p.id, { t: 'catchResult', ok: false, text: 'You can’t catch anyone right now.' }); return {}; }
+      const m = String(msg.code || '').match(/(\d{4})/);
+      const h = m && hiders(r).find(x => !x.caught && x.catchCode === m[1]);
+      if (!h) { io.send(p.id, { t: 'catchResult', ok: false, text: 'That code doesn’t match any hider still in the game.' }); return {}; }
+      h.caught = true; g.catches.push({ name: h.name, by: p.name, at: t, c: g.clock }); g.lastTrig = g.clock;
+      log(r, `${p.name} scanned ${h.name}’s QR code`);
+      io.send(p.id, { t: 'catchResult', ok: true, text: `You caught ${h.name}!` });
+      io.send(h.id, { t: 'caught', by: p.name });
+      if (hiders(r).every(x => x.caught)) endGame(r, io, 'seekers'); else shrink(r, R, R.catchShrinkPct, 'catch');
+      return changed;
+    }
+    case 'ptt': { // walkie-talkie: relayed only to your own team
+      if (r.state !== 'play' || typeof msg.data !== 'string' || msg.data.length > 600000) return {};
+      if (p.role === 'hider' && p.caught) return {};
+      for (const o of all(r)) if (o.id !== p.id && o.role === p.role && !(o.role === 'hider' && o.caught)) io.send(o.id, { t: 'ptt', from: p.name, data: msg.data, mime: String(msg.mime || '').slice(0, 60) });
+      return {};
+    }
+    case 'sos': {
+      if (r.state !== 'play' || (r.sos && r.sos.state === 'active')) return {};
+      const token = r.code + io.hex(16); // the room code up front lets the live page find this room
+      r.sos = { pid: p.id, since: t, state: 'active', silent: !!msg.silent, token, going: [], how: null };
+      r.live[token] = { pid: p.id, name: p.name, created: t, endedAt: null };
+      slog(r, io, `SOS from ${p.name}${msg.silent ? ' (silent)' : ''}. Game paused for everyone`);
+      log(r, `SOS from ${p.name} · game paused`);
+      toAll(r, io, { t: 'sosAlarm', name: p.name }, p.id);
+      return changed;
+    }
+    case 'sosmedia': { // live feed from the player in trouble: audio segments and camera frames
+      if (!r.sos || r.sos.pid !== p.id || r.sos.state !== 'active') return {};
+      if (typeof msg.data !== 'string' || msg.data.length > 900000) return {};
+      const kind = msg.kind === 'frame' ? 'frame' : 'audio';
+      if (io.sosMedia) io.sosMedia(r.sos.token, kind, msg.data, t);
+      toAll(r, io, { t: 'sosmedia', kind, data: msg.data, mime: String(msg.mime || '').slice(0, 60) }, p.id);
+      return {};
+    }
+    case 'going': {
+      if (!r.sos || r.sos.state !== 'active' || r.sos.pid === p.id || r.sos.going.includes(p.id)) return {};
+      r.sos.going.push(p.id); slog(r, io, `${p.name} is on the way`);
+      return changed;
+    }
+    case 'safe': case 'hostSafe': case 'hostFalse': {
+      if (!r.sos || r.sos.state !== 'active') return {};
+      if (msg.t === 'safe' && r.sos.pid !== p.id) return {};
+      if (msg.t !== 'safe' && !isHost) return {};
+      const sp = r.players[r.sos.pid] || { name: '?' };
+      r.sos.state = 'resolved'; r.sos.how = msg.t === 'hostFalse' ? 'false' : 'safe';
+      slog(r, io, msg.t === 'hostFalse' ? `Host marked ${sp.name}’s SOS as a false alarm` : msg.t === 'safe' ? `${sp.name} marked themselves safe` : `Host marked ${sp.name} safe after checking`);
+      const lt = r.live[r.sos.token]; if (lt) lt.endedAt = t;
+      return changed;
+    }
+    case 'resume': {
+      if (!isHost || !r.sos || r.sos.state !== 'resolved') return {};
+      r.sos = null; if (g) g.last = t; log(r, 'Game resumed by host'); slog(r, io, 'Host resumed the game');
+      return changed;
+    }
+    case 'endGame': {
+      if (!isHost || r.state !== 'play') return {};
+      if (r.sos) { const lt = r.live[r.sos.token]; if (lt && !lt.endedAt) lt.endedAt = t; r.sos.state = 'resolved'; }
+      slog(r, io, 'Host ended the game'); endGame(r, io, r.sos ? 'sos' : 'ended'); r.sos = null;
+      return changed;
+    }
+    case 'checkOk': {
+      if (!isHost) return {};
+      const o = r.players[msg.pid]; if (o && o.alerted) { o.alerted = false; o.lastSeen = t; slog(r, io, `Host checked on ${o.name}: OK`); }
+      return changed;
+    }
+    case 'rematch': {
+      if (!isHost || r.state !== 'over') return {};
+      r.state = 'lobby'; r.game = null; r.sos = null;
+      for (const o of all(r)) { o.role = null; o.caught = false; o.ping = null; o.partner = null; }
+      for (const o of all(r)) if (!io.isOnline(o.id)) delete r.players[o.id];
+      return changed;
+    }
+    case 'leave': {
+      if (r.state === 'play') return {};
+      delete r.players[p.id];
+      if (r.host === p.id) { const next = Object.keys(r.players)[0]; r.host = next || r.host; }
+      return { ...changed, left: p.id };
+    }
+  }
+  return {};
+}
+
+/* ---------------- uploads and the public live page ---------------- */
+const SAFE = /^[A-Za-z0-9_-]+$/;
+
+/** Check an upload before storing it. Returns { error } or { key, clip? } */
+export function planUpload(r, io, q, contentType) {
+  const p = r.players[q.get('pid') || ''];
+  const kind = q.get('kind') === 'sos' ? 'sos' : 'pov';
+  if (!p) return { status: 403, error: 'not in room' };
+  const ext = /mp4/.test(contentType || '') ? 'mp4' : 'webm';
+  const file = io.hex(8) + '.' + ext;
+  if (kind === 'sos') {
+    const token = q.get('token') || '', lt = r.live[token];
+    if (!lt || lt.pid !== p.id) return { status: 403, error: 'not your SOS' };
+    return { key: `sos/${token}/${file}` };
+  }
+  const gid = q.get('game') || '';
+  if (!r.game || r.game.id !== gid || !SAFE.test(gid)) return { status: 400, error: 'game not found' };
+  const t0 = +q.get('t0') || 0, t1 = +q.get('t1') || 0;
+  return { key: `pov/${r.code}/${gid}/${file}`, clip: { gid, file, name: p.name, pid: p.id, role: p.role, cam: q.get('cam') === 'front' ? 'front' : 'back', t0, t1 } };
+}
+
+export function reel(r, gid) {
+  return (r.clips[gid] || []).slice().sort((a, b) => a.t0 - b.t0).map(c => ({ ...c, url: `/media/${r.code}/${gid}/${c.file}` }));
+}
+
+/** Data for the emergency contacts' live page, or null once the link has expired. */
+export function liveInfo(r, io, token, hasFrame) {
+  const lt = r.live[token];
+  if (!lt || (lt.endedAt && io.now() - lt.endedAt > 3600e3)) return null;
+  const p = r.players[lt.pid];
+  return { name: lt.name, active: !lt.endedAt, since: lt.created, endedAt: lt.endedAt,
+    loc: p && p.loc ? { lat: p.loc.lat, lng: p.loc.lng, acc: p.acc, at: p.locAt } : null, hasFrame,
+    emergency: r.settings.emergency };
+}

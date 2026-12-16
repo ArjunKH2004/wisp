@@ -1,0 +1,9 @@
+{
+  "name": "Wisp - Stay Unseen",
+  "short_name": "Wisp",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#1c1530",
+  "theme_color": "#0b0814",
+  "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }]
+}

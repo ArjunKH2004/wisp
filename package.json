@@ -1,0 +1,18 @@
+{
+  "name": "wisp",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Wisp - Stay Unseen: real-world hide and seek in the browser, on Cloudflare Workers.",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node test/e2e.js",
+    "vendor": "node -e \"const f=require('fs');f.mkdirSync('public/vendor',{recursive:true});for(const[a,b]of[['maplibre-gl/dist/maplibre-gl.js','maplibre-gl.js'],['maplibre-gl/dist/maplibre-gl.css','maplibre-gl.css'],['qrcode-generator/dist/qrcode.js','qrcode.js'],['jsqr/dist/jsQR.js','jsQR.js']])f.copyFileSync('node_modules/'+a,'public/vendor/'+b)\""
+  },
+  "devDependencies": {
+    "jsqr": "^1.4.0",
+    "maplibre-gl": "^5.24.2",
+    "qrcode-generator": "^2.0.4",
+    "wrangler": "^4.174.0"
+  }
+}

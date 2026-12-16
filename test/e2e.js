@@ -1,0 +1,101 @@
+// End-to-end: 4 browser "phones" play a sped-up game against the Cloudflare Worker running locally
+// in Wrangler (the same runtime as production, with Durable Objects and R2 simulated on disk).
+const { chromium } = require('playwright');
+const { spawn } = require('child_process');
+const path = require('path');
+const fs = require('fs');
+const os = require('os');
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const OUT = process.env.SHOTS || '/tmp';
+(async () => {
+  const root = path.join(__dirname, '..');
+  const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wisp-test-'));
+  const srv = spawn(path.join(root, 'node_modules/.bin/wrangler'), ['dev', '--config', 'test/wrangler.test.jsonc', '--port', '3111', '--ip', '127.0.0.1', '--persist-to', state],
+    { cwd: root, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' }, stdio: ['ignore', 'inherit', 'inherit'], detached: true });
+  const stop = () => { try { process.kill(-srv.pid, 'SIGTERM'); } catch (e) {} };
+  process.on('exit', stop);
+  for (let i = 0; ; i++) { // wait for Wrangler to come up
+    try { const h = await (await fetch('http://127.0.0.1:3111/health')).json(); if (h.ok) break; } catch (e) {}
+    if (i > 120) throw new Error('Wrangler did not start'); await sleep(500);
+  }
+  const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  const base = { lat: 9.9312, lng: 76.2673 };
+  const names = ['Asha', 'Maya', 'Arjun', 'Leo'];
+  const errors = [];
+  const P = [];
+  for (let i = 0; i < 4; i++) {
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: +(process.env.DSF || 1), geolocation: { latitude: base.lat + i * 0.0006, longitude: base.lng + i * 0.0004, accuracy: 8 }, permissions: ['geolocation', 'camera', 'microphone'] });
+    await ctx.addInitScript(() => localStorage.setItem('hs:contacts', JSON.stringify([{ name: 'Mom', phone: '+15550100' }, { name: '', phone: '' }])));
+    const pg = await ctx.newPage();
+    pg.on('pageerror', e => errors.push(names[i] + ': ' + e.message));
+    pg.on('console', m => { if (m.type() === 'error' && !/tiles|Failed to load resource|ERR_/.test(m.text())) errors.push(names[i] + ' console: ' + m.text()); });
+    await pg.goto('http://127.0.0.1:3111/');
+    P.push({ ctx, pg, name: names[i] });
+  }
+  const [host] = P;
+  await sleep(800); await host.pg.screenshot({ path: OUT + '/home.png' });
+  await host.pg.fill('#nm', 'Asha'); await host.pg.click('#create');
+  await host.pg.waitForSelector('.code'); const code = (await host.pg.textContent('.code')).trim();
+  console.log('room', code);
+  for (const p of P.slice(1)) { await p.pg.fill('#nm', p.name); await p.pg.fill('#jc', code); await p.pg.click('#join'); await p.pg.waitForSelector('.code'); }
+  await sleep(1500);
+  await host.pg.click('#useme'); await sleep(600);
+  await host.pg.click('#addng'); const mm = await host.pg.$('#mm'); const bb = await mm.boundingBox(); await host.pg.mouse.click(bb.x + bb.width * 0.25, bb.y + bb.height * 0.3); await sleep(600);
+  await host.pg.screenshot({ path: OUT + '/lobby.png' });
+  console.log('players listed:', await P[3].pg.$$eval('.pl', e => e.length));
+  await host.pg.click('#start');
+  await sleep(3500);
+  for (const p of P) { const b = await p.pg.$('#dgo'); if (b) await b.click(); }
+  await sleep(500);
+  const roles = [];
+  for (const p of P) roles.push(await p.pg.textContent('#role'));
+  console.log('roles', roles);
+  const seeker = P[roles.indexOf('SEEKER')], hidersP = P.filter((_, i) => roles[i] === 'HIDER');
+  await hidersP[0].pg.screenshot({ path: OUT + '/hider.png' });
+  // privacy check: seekers must never receive live hider positions
+  const leak = await seeker.pg.evaluate(() => [...document.querySelectorAll('.light')].length);
+  console.log('hider lights visible to seeker (must be 0):', leak);
+  console.log('hider lights visible to a hider:', await hidersP[0].pg.evaluate(() => document.querySelectorAll('.light').length));
+  await sleep(9000); // head start + first ping
+  console.log('ping rings on seeker map:', await seeker.pg.evaluate(() => document.querySelectorAll('.ping').length));
+  await seeker.pg.screenshot({ path: OUT + '/seeker.png' });
+  // walkie-talkie between hiders
+  const t = await hidersP[0].pg.$('#talk'); const tb = await t.boundingBox();
+  await hidersP[0].pg.mouse.move(tb.x + 10, tb.y + 10); await hidersP[0].pg.mouse.down(); await sleep(1500); await hidersP[0].pg.mouse.up();
+  // POV clip from the seeker
+  await seeker.pg.click('#rec'); await sleep(3000); await seeker.pg.click('#rec'); await sleep(1500);
+  // catch: hider shows QR, seeker types the code
+  await hidersP[0].pg.click('#myqr'); const digits = (await hidersP[0].pg.textContent('.bigcode')).trim();
+  await hidersP[0].pg.screenshot({ path: OUT + '/qr.png' }); await hidersP[0].pg.click('#mclose');
+  await seeker.pg.click('#scan'); await sleep(800); await seeker.pg.fill('#sc', digits); await seeker.pg.click('#scgo'); await sleep(1500);
+  console.log('after catch, chips:', await seeker.pg.textContent('#chips'));
+  console.log('caught hider role:', await hidersP[0].pg.textContent('#role'));
+  // SOS from the second hider (hold 2 s)
+  const sb = await hidersP[1].pg.$('#sosb'); const sbb = await sb.boundingBox();
+  await hidersP[1].pg.mouse.move(sbb.x + 30, sbb.y + 30); await hidersP[1].pg.mouse.down(); await sleep(2300); await hidersP[1].pg.mouse.up();
+  await sleep(5000);
+  console.log('host SOS panel:', (await host.pg.textContent('#sos')).replace(/\s+/g, ' ').slice(0, 160));
+  await seeker.pg.screenshot({ path: OUT + '/sos-seeker.png' });
+  await hidersP[1].pg.screenshot({ path: OUT + '/sos-self.png' });
+  const token = await hidersP[1].pg.evaluate(() => { const a = document.querySelector('#copylink'); return a ? 'present' : 'missing'; });
+  console.log('live link button:', token);
+  const liveHref = await hidersP[1].pg.evaluate(() => { const a = [...document.querySelectorAll('a')].find(x => x.href.startsWith('sms:')); return a ? decodeURIComponent(a.href) : null; });
+  console.log('sms link:', liveHref && liveHref.slice(0, 120));
+  if (seeker !== host) { await seeker.pg.click('#going'); }
+  await sleep(1200);
+  // live page for emergency contacts
+  const m = liveHref && liveHref.match(/\/live\/([A-Za-z0-9]+)/);
+  if (m) { const lp = await (await browser.newContext()).newPage(); await lp.goto('http://127.0.0.1:3111/live/' + m[1]); await sleep(4000); console.log('live page:', await lp.textContent('#title'), '|', await lp.textContent('#sub')); await lp.screenshot({ path: OUT + '/live.png' }); }
+  await host.pg.click('#hsafe'); await sleep(1500);
+  await host.pg.click('#resume'); await sleep(1500);
+  console.log('game resumed, host clock:', await host.pg.textContent('#clock'));
+  // let the clock run out
+  await sleep(70000);
+  for (const p of P) console.log(p.name, 'end:', (await p.pg.textContent('.big').catch(() => '?')));
+  await sleep(7000);
+  await host.pg.screenshot({ path: OUT + '/end.png', fullPage: true });
+  console.log('reel:', (await host.pg.textContent('#reel')).replace(/\s+/g, ' ').slice(0, 120));
+  console.log('safety log entries:', await host.pg.$$eval('.slog div', e => e.length));
+  console.log('ERRORS', errors);
+  await browser.close(); stop();
+})().catch(e => { console.error(e); process.exit(1); });
