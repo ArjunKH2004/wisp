@@ -41,33 +41,15 @@ export async function route(req, env) {
     if (code.length !== 4) return json(404, { error: 'This live link has expired.' });
     return room(env, code).fetch(req);
   }
-  if (path.startsWith('/media/')) return serveMedia(req, env, path);
+  if (path.startsWith('/media/')) { // /media/<room>/<game>/<file>: a highlight-reel clip, stored in its room
+    const code = path.split('/')[2] || '';
+    if (!/^[A-Z0-9]{4}$/.test(code)) return new Response('Not found', { status: 404 });
+    return room(env, code).fetch(req);
+  }
   if (path.startsWith('/live/')) {
     const page = await env.ASSETS.fetch(new Request(new URL('/live', url), req));
     return new Response(page.body, { status: page.status, headers: { ...Object.fromEntries(page.headers), 'Cache-Control': 'no-store' } });
   }
-  if (path === '/health') return json(200, { ok: true, clips: !!env.MEDIA });
+  if (path === '/health') return json(200, { ok: true });
   return new Response('Not found', { status: 404 });
-}
-
-/** POV clips from R2, with byte ranges so videos can seek (Safari needs this). */
-async function serveMedia(req, env, path) {
-  const [, , code, gid, file] = path.split('/');
-  if (!env.MEDIA || !/^[A-Z0-9]{4}$/.test(code || '') || !/^[a-f0-9]+$/.test(gid || '') || !/^[a-f0-9]+\.(webm|mp4)$/.test(file || '')) return new Response('Not found', { status: 404 });
-  const key = `pov/${code}/${gid}/${file}`;
-  const m = /bytes=(\d*)-(\d*)/.exec(req.headers.get('Range') || '');
-  const head = await env.MEDIA.head(key);
-  if (!head) return new Response('Not found', { status: 404 });
-  const size = head.size, type = file.endsWith('.mp4') ? 'video/mp4' : 'video/webm';
-  const base = { 'Content-Type': type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' };
-  if (m) {
-    let start = m[1] ? +m[1] : 0, end = m[2] ? +m[2] : size - 1;
-    if (!m[1] && m[2]) { start = Math.max(0, size - +m[2]); end = size - 1; }
-    if (start >= size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
-    end = Math.min(end, size - 1);
-    const obj = await env.MEDIA.get(key, { range: { offset: start, length: end - start + 1 } });
-    return new Response(obj.body, { status: 206, headers: { ...base, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1) } });
-  }
-  const obj = await env.MEDIA.get(key);
-  return new Response(obj.body, { headers: { ...base, 'Content-Length': String(size) } });
 }

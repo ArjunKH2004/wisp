@@ -1,5 +1,5 @@
 // End-to-end: 4 browser "phones" play a sped-up game against the Cloudflare Worker running locally
-// in Wrangler (the same runtime as production, with Durable Objects and R2 simulated on disk).
+// in Wrangler (the same runtime as production, with Durable Objects simulated on disk).
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
 const path = require('path');
@@ -20,7 +20,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
     try { await fetch('http://127.0.0.1:3112/'); break; } catch (e) {}
     if (i > 120) throw new Error('The rooms Worker did not start'); await sleep(500);
   }
-  procs.push(run(['pages', 'dev', 'public', '--port', '3111', '--inspector-port', '9311', '--ip', '127.0.0.1', '--persist-to', state, '--r2', 'MEDIA=wisp-media']));
+  procs.push(run(['pages', 'dev', 'public', '--port', '3111', '--inspector-port', '9311', '--ip', '127.0.0.1', '--persist-to', state]));
   const stop = () => { for (const p of procs) try { process.kill(-p.pid, 'SIGTERM'); } catch (e) {} };
   process.on('exit', stop);
   for (let i = 0; ; i++) { // wait until the site can reach a room
@@ -53,12 +53,20 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   console.log('room', code);
   for (const p of P.slice(1)) { await p.pg.fill('#nm', p.name); await p.pg.fill('#jc', code); await p.pg.click('#join'); await p.pg.waitForSelector('.code'); }
   await sleep(1500);
-  await host.pg.click('#useme'); await sleep(600);
+  // the host's location becomes the start point automatically, and everyone sees it on the lobby map
+  await host.pg.waitForSelector('.startpin', { timeout: 10000 });
+  await P[1].pg.waitForSelector('.startpin', { timeout: 10000 });
+  await P[1].pg.$eval('#mm', e => e.scrollIntoView()); await sleep(1500); await (await P[1].pg.$('#mm')).screenshot({ path: OUT + '/lobby-map.png' });
+  console.log('start point in lobby:', await host.pg.$$eval('.startpin', e => e.length), 'host,', await P[1].pg.$$eval('.startpin', e => e.length), 'player |', (await P[1].pg.textContent('#areactl')).trim().slice(0, 60));
+  await host.pg.screenshot({ path: OUT + '/lobby.png' });
   await host.pg.click('#addng'); const mm = await host.pg.$('#mm'); const bb = await mm.boundingBox(); await host.pg.mouse.click(bb.x + bb.width * 0.25, bb.y + bb.height * 0.3); await sleep(600);
   await host.pg.screenshot({ path: OUT + '/lobby.png' });
   console.log('players listed:', await P[3].pg.$$eval('.pl', e => e.length));
   await host.pg.click('#start');
-  await sleep(3500);
+  await sleep(1500); // the head start is only 6 s at test speed
+  const pins = []; for (const p of P) pins.push(await p.pg.$$eval('.startpin', e => e.length));
+  console.log('start point on game maps during head start:', pins.join(','));
+  await sleep(2000);
   for (const p of P) { const b = await p.pg.$('#dgo'); if (b) await b.click(); }
   await sleep(500);
   const roles = [];
@@ -109,6 +117,15 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await sleep(7000);
   await host.pg.screenshot({ path: OUT + '/end.png', fullPage: true });
   console.log('reel:', (await host.pg.textContent('#reel')).replace(/\s+/g, ' ').slice(0, 120));
+  { // clips come back from the room's storage, whole and in byte ranges (for seeking)
+    await host.pg.click('#play'); await sleep(500);
+    const src = await host.pg.$eval('#stage video', v => v.src);
+    const whole = await fetch(src), body = new Uint8Array(await whole.arrayBuffer());
+    const part = await fetch(src, { headers: { Range: 'bytes=10-109' } }), pb = new Uint8Array(await part.arrayBuffer());
+    const same = pb.length === 100 && pb.every((x, i) => x === body[10 + i]);
+    const vid = await host.pg.$eval('#stage video', v => new Promise(res => { if (v.readyState >= 1) return res(v.duration); v.onloadedmetadata = () => res(v.duration); v.onerror = () => res('error'); setTimeout(() => res('timeout'), 5000); }));
+    console.log('clip from storage:', whole.status, body.length, 'bytes | range', part.status, part.headers.get('content-range'), same ? 'matches' : 'MISMATCH', '| video loads:', vid !== 'error' && vid !== 'timeout');
+  }
   console.log('safety log entries:', await host.pg.$$eval('.slog div', e => e.length));
   console.log('ERRORS', errors);
   await browser.close(); stop();

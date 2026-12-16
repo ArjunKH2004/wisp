@@ -20,7 +20,7 @@ Real-world hide and seek, played in the browser on your phone.
 | Web app (`public/`) | Plain HTML, CSS and JavaScript. MapLibre GL JS with OpenFreeMap tiles, qrcode-generator, jsQR / BarcodeDetector, MediaRecorder, Geolocation, Wake Lock |
 | Site (`functions/`, `src/router.js`) | Cloudflare Pages with Pages Functions. It serves the app at `*.pages.dev` and forwards game traffic to the rooms |
 | Game rooms (`src/rooms.js`, `rooms/`) | A small Cloudflare Worker named `wisp-rooms`. Each room is a Durable Object (SQLite-backed) that uses WebSocket hibernation and alarms for the game clock |
-| Clips (optional) | Cloudflare R2 |
+| Clips and SOS recordings | Stored in each room's Durable Object (SQLite), split into 1 MB parts. No R2 and no card needed |
 
 `src/game.js` holds the game rules. Players only ever see the pages.dev address. The rooms Worker has no public URL of its own, because Pages can use a Durable Object but can't host one.
 
@@ -45,14 +45,14 @@ If you already made a Worker named `wisp` from an earlier version of this repo, 
 
 Open the pages.dev URL on your phones and allow location access. You can also use "Add to Home Screen". To check the setup, open `/health` on your site: it should show `{"ok":true,...}`.
 
-### Optional: save clips and SOS recordings (R2)
+### Clips and SOS recordings
 
-Without R2 the game works fully, but the highlight reel and saved SOS recordings are turned off. Live SOS still works.
+These work with no extra setup. Each room keeps its own files:
+- **POV clips** are up to 30 seconds each, with a limit of 8 MB per file.
+- **SOS recordings** are saved in 5-minute files of up to 32 MB each.
+- **Each room can hold up to 400 MB.** The free plan allows 5 GB of Durable Object storage for the whole account.
 
-1. In the dashboard, open **R2** and create a bucket named `wisp-media`. R2 has a free tier, but Cloudflare may ask you to add a payment method first.
-2. Uncomment the R2 lines in **both** `rooms/wrangler.jsonc` (remove `//`) and `wrangler.toml` (remove `#`), then commit and push.
-
-Saved SOS recordings and clips are deleted automatically after 30 days.
+Clips and recordings are deleted automatically after 30 days.
 
 ## Run it locally
 

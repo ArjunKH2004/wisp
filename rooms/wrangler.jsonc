@@ -11,9 +11,6 @@
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
   "vars": { "TIME_SCALE": "1" },
 
-  // Optional: save POV clips and SOS recordings. Create an R2 bucket named wisp-media,
-  // remove the // below (and the # lines in wrangler.toml), then push.
-  // "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "wisp-media" }],
 
   "observability": { "enabled": true }
 }

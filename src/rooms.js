@@ -1,13 +1,16 @@
 // Wisp - Stay Unseen: the game-room Worker.
 // Each game room is one Durable Object (class Room) that holds the room's WebSockets,
 // runs the game clock and saves its state. The Pages site (functions/) forwards requests here.
-// Clips and SOS recordings go to the optional R2 bucket bound as MEDIA.
+// POV clips and SOS recordings are kept in the room's own storage (SQLite), split into 1 MB parts.
 import { DurableObject } from 'cloudflare:workers';
 import * as G from './game.js';
 
 const RETAIN_MS = 30 * 864e5;        // SOS recordings and clips are deleted after 30 days
 const EMPTY_ROOM_MS = 2 * 3600e3;    // a room nobody is connected to is forgotten after 2 hours
-const UPLOAD_LIMIT = 80 * 1024 * 1024;
+const MB = 1024 * 1024;
+const PART = MB;                     // stored values are capped at 2 MB, so files are split into parts
+const LIMIT = { pov: 8 * MB, sos: 32 * MB };
+const ROOM_QUOTA = 400 * MB;         // the free plan has 5 GB for the whole account
 
 const hex = n => [...crypto.getRandomValues(new Uint8Array(n))].map(b => b.toString(16).padStart(2, '0')).join('');
 const randomInt = (lo, hi) => lo + (crypto.getRandomValues(new Uint32Array(1))[0] % (hi - lo));
@@ -32,10 +35,13 @@ export class Room extends DurableObject {
       isOnline: pid => this.socketsOf(pid).length > 0,
       sosMedia: (token, kind, data, t) => {
         if (kind === 'frame') this.frames.set(token, data);
-        if (this.env.MEDIA) this.ctx.waitUntil(this.env.MEDIA.put(`sos/${token}/${t}-${kind}.${kind === 'frame' ? 'jpg' : 'bin'}`, b64bytes(data)).catch(() => {}));
+        const bytes = b64bytes(data);
+        if (this.used() + bytes.length <= ROOM_QUOTA) this.putFile(`sos/${token}/${t}-${kind}.${kind === 'frame' ? 'jpg' : 'bin'}`, bytes, kind === 'frame' ? 'image/jpeg' : 'application/octet-stream');
       },
     };
     ctx.blockConcurrencyWhile(async () => {
+      ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS files (key TEXT PRIMARY KEY, size INTEGER, type TEXT)');
+      ctx.storage.sql.exec('CREATE TABLE IF NOT EXISTS parts (key TEXT, n INTEGER, data BLOB, PRIMARY KEY (key, n))');
       this.r = (await ctx.storage.get('room')) || null;
       this.media = (await ctx.storage.get('media')) || []; // [{ prefix, at }] stored objects to delete after 30 days
     });
@@ -45,6 +51,30 @@ export class Room extends DurableObject {
     return this.ctx.getWebSockets().filter(ws => ws.readyState === 1 && (ws.deserializeAttachment() || {}).pid === pid);
   }
   anyoneOnline() { return this.ctx.getWebSockets().some(ws => ws.readyState === 1 && (ws.deserializeAttachment() || {}).pid); }
+
+  used() { return this.ctx.storage.sql.exec('SELECT COALESCE(SUM(size), 0) AS s FROM files').one().s; }
+  putFile(key, bytes, type) {
+    const sql = this.ctx.storage.sql;
+    sql.exec('DELETE FROM parts WHERE key = ?', key);
+    for (let i = 0, n = 0; i < bytes.length; i += PART, n++) sql.exec('INSERT INTO parts VALUES (?, ?, ?)', key, n, bytes.slice(i, i + PART).buffer);
+    sql.exec('INSERT OR REPLACE INTO files VALUES (?, ?, ?)', key, bytes.length, type);
+  }
+  /** Bytes start..end (inclusive) of a stored file. */
+  readFile(key, start, end) {
+    const rows = this.ctx.storage.sql.exec('SELECT n, data FROM parts WHERE key = ? AND n BETWEEN ? AND ? ORDER BY n', key, Math.floor(start / PART), Math.floor(end / PART)).toArray();
+    const out = new Uint8Array(end - start + 1);
+    for (const { n, data } of rows) {
+      const buf = new Uint8Array(data), from = n * PART;
+      const a = Math.max(start, from), b = Math.min(end, from + buf.length - 1);
+      if (b >= a) out.set(buf.subarray(a - from, b - from + 1), a - start);
+    }
+    return out;
+  }
+  deletePrefix(prefix) {
+    const like = prefix.replace(/[\\%_]/g, c => '\\' + c) + '%';
+    this.ctx.storage.sql.exec("DELETE FROM parts WHERE key LIKE ? ESCAPE '\\'", like);
+    this.ctx.storage.sql.exec("DELETE FROM files WHERE key LIKE ? ESCAPE '\\'", like);
+  }
 
   async save() { if (this.r) await this.ctx.storage.put('room', this.r); }
   async remember(prefix) {
@@ -97,13 +127,14 @@ export class Room extends DurableObject {
     }
     if (path === '/api/upload' && req.method === 'POST') {
       if (!r) return json(403, { error: 'not in room' });
-      if (!this.env.MEDIA) return json(503, { error: 'Clip storage is turned off on this server.' });
       const plan = G.planUpload(r, this.io, url.searchParams, req.headers.get('Content-Type'));
       if (plan.error) return json(plan.status, { error: plan.error });
-      const len = +req.headers.get('Content-Length') || 0;
-      if (len > UPLOAD_LIMIT) return json(413, { error: 'too large' });
-      const body = len ? req.body : await req.arrayBuffer(); // R2 needs a known length
-      await this.env.MEDIA.put(plan.key, body, { httpMetadata: { contentType: req.headers.get('Content-Type') || 'video/webm' } });
+      const limit = LIMIT[plan.key.startsWith('sos/') ? 'sos' : 'pov'];
+      if ((+req.headers.get('Content-Length') || 0) > limit) return json(413, { error: 'too large' });
+      const bytes = new Uint8Array(await req.arrayBuffer());
+      if (bytes.length > limit) return json(413, { error: 'too large' });
+      if (this.used() + bytes.length > ROOM_QUOTA) return json(507, { error: 'This room’s storage is full.' });
+      this.putFile(plan.key, bytes, req.headers.get('Content-Type') || 'video/webm');
       if (plan.clip) {
         const { gid, ...clip } = plan.clip;
         (r.clips[gid] = r.clips[gid] || []).push(clip);
@@ -112,7 +143,28 @@ export class Room extends DurableObject {
       }
       return json(200, { ok: true });
     }
+    if (path.startsWith('/media/')) return this.serveMedia(req, path);
     return new Response('Not found', { status: 404 });
+  }
+
+  /** POV clips for the highlight reel, with byte ranges so videos can seek (Safari needs this). */
+  serveMedia(req, path) {
+    const [, , code, gid, file] = path.split('/');
+    if (!/^[a-f0-9]+$/.test(gid || '') || !/^[a-f0-9]+\.(webm|mp4)$/.test(file || '')) return new Response('Not found', { status: 404 });
+    const key = `pov/${code}/${gid}/${file}`;
+    const f = this.ctx.storage.sql.exec('SELECT size, type FROM files WHERE key = ?', key).toArray()[0];
+    if (!f) return new Response('Not found', { status: 404 });
+    const size = f.size;
+    const base = { 'Content-Type': f.type, 'Accept-Ranges': 'bytes', 'Cache-Control': 'private, max-age=3600', 'X-Content-Type-Options': 'nosniff' };
+    const m = /bytes=(\d*)-(\d*)/.exec(req.headers.get('Range') || '');
+    if (m && (m[1] || m[2])) {
+      let start = m[1] ? +m[1] : 0, end = m[2] ? +m[2] : size - 1;
+      if (!m[1]) { start = Math.max(0, size - +m[2]); end = size - 1; }
+      if (start >= size) return new Response(null, { status: 416, headers: { 'Content-Range': `bytes */${size}` } });
+      end = Math.min(end, size - 1);
+      return new Response(this.readFile(key, start, end), { status: 206, headers: { ...base, 'Content-Range': `bytes ${start}-${end}/${size}`, 'Content-Length': String(end - start + 1) } });
+    }
+    return new Response(this.readFile(key, 0, size - 1), { headers: { ...base, 'Content-Length': String(size) } });
   }
 
   async webSocketMessage(ws, data) {
@@ -131,7 +183,7 @@ export class Room extends DurableObject {
       ws.serializeAttachment({ pid: res.joined, code: r.code });
     }
     if (res.left) ws.serializeAttachment({ pid: null, code: r.code });
-    if (msg.t === 'sos' && r.sos && this.env.MEDIA) await this.remember(`sos/${r.sos.token}/`);
+    if (msg.t === 'sos' && r.sos) await this.remember(`sos/${r.sos.token}/`);
     if (res.changed) await this.save();
     if (res.started || res.joined) await this.schedule();
     if (res.broadcast) G.broadcast(r, this.io, this.R);
@@ -162,16 +214,7 @@ export class Room extends DurableObject {
       this.r = null; await this.ctx.storage.delete('room');
     }
     const due = this.media.filter(m => t - m.at >= RETAIN_MS);
-    if (due.length && this.env.MEDIA) {
-      for (const m of due) {
-        let cursor;
-        do {
-          const list = await this.env.MEDIA.list({ prefix: m.prefix, cursor });
-          if (list.objects.length) await this.env.MEDIA.delete(list.objects.map(o => o.key));
-          cursor = list.truncated ? list.cursor : undefined;
-        } while (cursor);
-      }
-    }
+    for (const m of due) this.deletePrefix(m.prefix);
     if (due.length) {
       this.media = this.media.filter(m => !due.includes(m));
       await this.ctx.storage.put('media', this.media);

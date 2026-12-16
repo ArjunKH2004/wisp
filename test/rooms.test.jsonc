@@ -1,10 +1,9 @@
-// Local test setup for the rooms Worker: the real config plus clip storage (Wrangler simulates R2 on disk) and fast timers.
+// Local test setup for the rooms Worker: the real config with fast timers.
 {
   "name": "wisp-rooms",
   "main": "../src/rooms.js",
   "compatibility_date": "2025-11-01",
   "durable_objects": { "bindings": [{ "name": "ROOMS", "class_name": "Room" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Room"] }],
-  "r2_buckets": [{ "binding": "MEDIA", "bucket_name": "wisp-media" }],
   "vars": { "TIME_SCALE": "0.02" }
 }

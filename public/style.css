@@ -113,3 +113,4 @@ p{margin:0 0 10px}
 .desktop h2{margin:0 0 6px;font-size:20px}
 .desktop .qr{background:#fff;padding:12px;border-radius:16px;width:220px;margin:16px auto}
 .desktop .qr svg{width:100%;height:auto;display:block}
+.startpin{width:26px;height:26px;margin:0 auto;border-radius:50%;background:var(--lemon);color:#1c1530;font:800 16px/26px Rubik,sans-serif;text-align:center;box-shadow:0 0 0 3px rgba(255,225,77,.35),0 2px 6px rgba(0,0,0,.5)}

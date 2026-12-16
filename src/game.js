@@ -78,7 +78,7 @@ function startGame(r, io, R) {
   }
   const t = io.now();
   r.game = { id: io.hex(6), startedAt: t, clock: 0, last: t, len: s.lenMin * R.MIN, headEnd: R.headStart, pingEvery: s.pingMin * R.MIN,
-    nextPing: R.headStart + s.pingMin * R.MIN, zone: { ...s.area }, next: null, warnEnd: 0, queue: [], lastTrig: R.headStart,
+    nextPing: R.headStart + s.pingMin * R.MIN, zone: { ...s.area }, start: { lat: s.area.lat, lng: s.area.lng }, next: null, warnEnd: 0, queue: [], lastTrig: R.headStart,
     released: false, log: [], catches: [], over: null, endedAt: null };
   r.sos = null; r.state = 'play'; r.safety = [];
   log(r, s.night ? 'Night game. Hiders, go in pairs! Head start: 5 min' : 'Hiders, go! Head start: 5 min');
@@ -154,7 +154,7 @@ export function view(r, io, R, me) {
       catchCode: r.state === 'play' && me.role === 'hider' && !me.caught ? me.catchCode : null,
       partner: me.partner ? (r.players[me.partner] || {}).name || null : null } };
   if (g) {
-    out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, zone: g.zone, next: g.next,
+    out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, zone: g.zone, next: g.next, start: g.start,
       warnEnd: g.warnEnd, lastTrig: g.lastTrig, noCatch: R.noCatchShrink, log: g.log.slice(0, 6), catches: g.catches,
       over: g.over, startedAt: g.startedAt, paused: !!r.sos,
       left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length };
@@ -223,6 +223,8 @@ export function handle(r, io, R, conn, msg) {
       if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return {};
       const first = !p.loc;
       p.loc = { lat, lng }; p.acc = Math.min(+msg.acc || 0, 9999); p.locAt = t;
+      // A new room starts where the host is: their first location becomes the start point (centre of the first circle).
+      if (isHost && r.state === 'lobby' && !r.settings.area) { r.settings.area = { lat, lng, r: r.settings.night ? 300 : 450 }; return changed; }
       // Lobby lists who has location; everything else is sent with the next tick.
       return first ? changed : {};
     }

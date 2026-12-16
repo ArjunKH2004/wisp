@@ -11,9 +11,3 @@ TIME_SCALE = "1"
 name = "ROOMS"
 class_name = "Room"
 script_name = "wisp-rooms"
-
-# Optional: serve saved POV clips for the highlight reel.
-# Create an R2 bucket named wisp-media, remove the # from the 3 lines below (and the r2 line in rooms/wrangler.jsonc), then push.
-# [[r2_buckets]]
-# binding = "MEDIA"
-# bucket_name = "wisp-media"

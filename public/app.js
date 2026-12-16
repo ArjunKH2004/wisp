@@ -179,6 +179,7 @@ function mark(map, key, ll, html, keep) {
 }
 function sweep(map, keep) { for (const [k, m] of map._marks) if (!keep.has(k)) { m.mk.remove(); map._marks.delete(k); } }
 function fitZone(map, z, pad = 30) { if (!z) return; const a = offset(z, -z.r, -z.r), b = offset(z, z.r, z.r); map.fitBounds([[a.lng, a.lat], [b.lng, b.lat]], { padding: pad, duration: 600 }); }
+const START_MARK = '<div class="lb" style="color:#ffe14d">Start</div><div class="startpin">★</div>';
 const lb = (t, color) => `<div class="lb" style="color:${color}">${esc(t)}</div>`;
 
 /* ================= render ================= */
@@ -292,11 +293,12 @@ function updateLobby() {
     lob.setKey = key;
     const a = s.area;
     $('#areactl').innerHTML = host ? `
-      <div class="row"><button id="useme" ${myLoc ? '' : 'disabled'}>Centre on my location</button><button id="tapc" aria-pressed="${lob.mode === 'centre'}">${lob.mode === 'centre' ? 'Tap the map…' : 'Move centre'}</button></div>
-      ${a ? `<label class="small" for="rad">Play area: ${Math.round(a.r * 2)} m across</label><input id="rad" type="range" min="100" max="1500" step="25" value="${a.r}">` : '<p class="small">Set the centre of the play area first.</p>'}
+      <div class="row"><button id="useme" ${myLoc ? '' : 'disabled'}>Start from my location</button><button id="tapc" aria-pressed="${lob.mode === 'centre'}">${lob.mode === 'centre' ? 'Tap the map…' : 'Move start point'}</button></div>
+      <p class="small">★ The start point is the centre of the play area. Everyone meets there: hiders scatter from it, and seekers wait there during the head start.</p>
+      ${a ? `<label class="small" for="rad">Play area: ${Math.round(a.r * 2)} m across</label><input id="rad" type="range" min="100" max="1500" step="25" value="${a.r}">` : '<p class="small">Set the start point first. It’s set to your location once your phone finds it.</p>'}
       <div class="row"><button id="addng" aria-pressed="${lob.mode === 'nogo'}">${lob.mode === 'nogo' ? 'Tap the map…' : 'Add a no-go area'}</button><label class="small" for="ngr">size ${lob.nogoR * 2} m</label><input id="ngr" class="grow" type="range" min="10" max="150" step="5" value="${lob.nogoR}" style="width:auto"></div>
       ${s.nogo.length ? `<div class="row">${s.nogo.map((n, i) => `<button class="ghost" data-ng="${esc(n.id)}">Remove no-go ${i + 1}</button>`).join('')}</div>` : '<p class="small">Mark roads, water, private land or anywhere unsafe as no-go areas.</p>'}`
-      : `<p class="small">${a ? `Play area ${Math.round(a.r * 2)} m across, ${s.nogo.length} no-go area${s.nogo.length === 1 ? '' : 's'}. The host sets this.` : 'Waiting for the host to set the play area.'}</p>`;
+      : `<p class="small">${a ? `★ Meet at the start point on the map. Play area ${Math.round(a.r * 2)} m across, ${s.nogo.length} no-go area${s.nogo.length === 1 ? '' : 's'}. The host sets this.` : 'Waiting for the host to set the start point.'}</p>`;
     if (host) {
       const um = $('#useme'); if (um) um.onclick = () => { send({ t: 'settings', patch: { area: { lat: myLoc.lat, lng: myLoc.lng, r: s.area ? s.area.r : (s.night ? 300 : 450) } } }); lob.fitted = false; };
       $('#tapc').onclick = () => { lob.mode = lob.mode === 'centre' ? null : 'centre'; lob.setKey = ''; updateLobby(); };
@@ -326,7 +328,7 @@ function updateLobby() {
       $('#em').onchange = e => P({ emergency: e.target.value });
     }
     // start
-    const n = S.players.length, why = n < 3 ? 'Need at least 3 players.' : n < s.seekers + 2 ? 'Need at least 2 hiders.' : !s.area ? 'Set the play area first.' : '';
+    const n = S.players.length, why = n < 3 ? 'Need at least 3 players.' : n < s.seekers + 2 ? 'Need at least 2 hiders.' : !s.area ? 'Set the start point first.' : '';
     $('#starter').innerHTML = host ? `<button class="go" id="start" ${why ? 'disabled' : ''}>Start and draw seekers</button><p class="small" style="margin-top:6px">${why || 'Seekers are drawn at random by the server.'}</p>`
       : '<p class="small">Waiting for the host to start. Seekers are drawn at random when the game starts.</p>';
     const st = $('#start'); if (st) st.onclick = () => send({ t: 'start' });
@@ -335,6 +337,7 @@ function updateLobby() {
   const map = lob.map;
   drawZones(map, s.area, null, s.nogo);
   const keep = new Set();
+  if (s.area) mark(map, 'start', s.area, START_MARK, keep);
   if (myLoc) mark(map, 'me', myLoc, lb('You', '#fff') + '<div class="dot medot"></div>', keep);
   sweep(map, keep);
   if (!lob.fitted && map.loaded && s.area) { lob.fitted = true; fitZone(map, s.area, 20); }
@@ -353,7 +356,7 @@ function showDraw(names) {
     const role = S && S.you.role;
     el.textContent = 'Seekers: ' + names.join(', ');
     $('#dres').innerHTML = `<div class="badge" style="background:${role === 'seeker' ? 'var(--coral)' : 'var(--lemon)'};color:#1c1530">You're a ${role === 'seeker' ? 'SEEKER' : 'HIDER'}</div>
-      <p class="dim">${role === 'seeker' ? 'Hiders have a 5 minute head start. Your first snapshot of where they are comes after that.' : `You have 5 minutes to hide.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Seekers can't see you, and you can't see them.`}</p>
+      <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. Hiders have a 5 minute head start, and your first snapshot of where they are comes after that.' : `Leave the start point ★. You have 5 minutes to hide.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Seekers can't see you, and you can't see them.`}</p>
       <button class="go" id="dgo">${role === 'seeker' ? 'Ready' : 'Start hiding'}</button>`;
     $('#dgo').onclick = closeModal;
     vibrate(200);
@@ -410,7 +413,7 @@ function updateGame() {
     else if (!online()) b = '<div class="banner">Reconnecting to the game server…</div>';
     else if (!myLoc) b = `<div class="banner">${esc(geoErr || 'Waiting for your location…')}</div>`;
     else if (role === 'spectator') b = '<div class="banner y">You’ve been caught. Spectating: hider lights and hider chat are off.</div>';
-    else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Stay put. Hiders are scattering · ${fmt(g.headEnd - c)}</div>`;
+    else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. Hiders are scattering · ${fmt(g.headEnd - c)}</div>`;
     else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Seekers get your location every 30 s.</div>';
     else if (role === 'hider' && inNogo) b = '<div class="banner">This is a no-go area. Move out of it.</div>';
     else if (role === 'hider' && g.next && distM(myLoc, g.next) > g.next.r) b = `<div class="banner y">Move inside the dashed circle before ${fmt(g.warnEnd - c)}</div>`;
@@ -434,6 +437,7 @@ function updateGame() {
   if (zk !== gm.zoneKey) { const prev = gm.zoneKey; gm.zoneKey = zk; drawZones(map, g.zone, g.next, S.settings.nogo); if (prev && Date.now() - gm.userMovedAt > 20000 && !sos) fitZone(map, g.zone); }
   // map: markers (the server only sends what this player may see)
   const keep = new Set();
+  if (g.start && c < g.headEnd) mark(map, 'start', g.start, START_MARK, keep);
   for (const p of S.positions || []) {
     if (p.id === you.id) continue;
     if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? '#b9add6' : '#ffe14d') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
@@ -522,16 +526,17 @@ function bindTalk(btn) {
 }
 
 /* ---------------- POV recording and upload ---------------- */
+const POV_MAX_MS = 30000; // clips are kept in the room's storage, so they stay short
 let pov = null;
 async function startPov() {
   if (pov || !S || !S.game) return;
   try {
     const st = await gUM({ video: { facingMode: prefs.cam, width: { ideal: 720 } }, audio: true });
-    const mime = videoMime(), mr = new MediaRecorder(st, mime ? { mimeType: mime, videoBitsPerSecond: 1500000 } : {}), chunks = [];
+    const mime = videoMime(), mr = new MediaRecorder(st, mime ? { mimeType: mime, videoBitsPerSecond: 1000000, audioBitsPerSecond: 64000 } : {}), chunks = [];
     mr.ondataavailable = e => { if (e.data.size) chunks.push(e.data); };
     mr.start(1000);
-    pov = { mr, st, chunks, t0: serverNow(), cam: prefs.cam === 'user' ? 'front' : 'back', game: S.game.id, code: S.code, timer: setTimeout(stopPov, 180000) };
-    $('#povbox').innerHTML = `<div class="pov"><video id="pv" playsinline muted autoplay></video><b>● REC</b></div>`;
+    pov = { mr, st, chunks, t0: serverNow(), cam: prefs.cam === 'user' ? 'front' : 'back', game: S.game.id, code: S.code, timer: setTimeout(stopPov, POV_MAX_MS) };
+    $('#povbox').innerHTML = `<div class="pov"><video id="pv" playsinline muted autoplay></video><b>● REC · 30 s max</b></div>`;
     const v = $('#pv'); v.srcObject = st; v.play().catch(() => {});
   } catch (e) { toast('Camera not available'); }
 }
@@ -543,9 +548,10 @@ function stopPov() {
   try { p.mr.stop(); } catch (e) {}
 }
 async function upload(blob, q, okText) {
+  if (blob.size > (q.kind === 'sos' ? 32 : 8) * 1024 * 1024) { toast('That recording is too big to save.'); return false; } // the room's per-file limits
   const qs = new URLSearchParams({ ...q, pid }).toString();
   for (let i = 0; i < 4; i++) {
-    try { const r = await fetch('/api/upload?' + qs, { method: 'POST', headers: { 'Content-Type': blob.type || 'video/webm' }, body: blob }); if (r.ok) { if (okText) toast(okText); return true; } if (r.status === 503) { toast('This server doesn’t save clips or recordings.'); return false; } } catch (e) {}
+    try { const r = await fetch('/api/upload?' + qs, { method: 'POST', headers: { 'Content-Type': blob.type || 'video/webm' }, body: blob }); if (r.ok) { if (okText) toast(okText); return true; } if (r.status === 413 || r.status === 507) { toast(r.status === 507 ? 'This room’s storage is full, so the recording wasn’t saved.' : 'That recording is too big to save.'); return false; } } catch (e) {}
     await new Promise(r => setTimeout(r, 2000 * (i + 1)));
   }
   toast('Couldn’t upload a recording. Check your connection.'); return false;
@@ -580,7 +586,19 @@ async function startSosCapture(token) {
   try { st = await gUM({ video: { facingMode: 'environment', width: { ideal: 640 } }, audio: true }); } catch (e) { try { st = await gUM({ audio: true }); } catch (e2) { st = null; } }
   if (!st || cap.stopped) { if (st) st.getTracks().forEach(t => t.stop()); return; }
   cap.st = st;
-  try { const mime = videoMime(), mr = new MediaRecorder(st, mime && st.getVideoTracks().length ? { mimeType: mime } : {}), ch = []; mr.ondataavailable = e => { if (e.data.size) ch.push(e.data); }; mr.start(2000); cap.full = { mr, ch }; } catch (e) {}
+  // The full recording is saved in 5-minute files, at a modest quality, so each fits the room's storage limits.
+  const part = () => {
+    if (cap.stopped) return;
+    try {
+      const mime = videoMime(), opts = { videoBitsPerSecond: 600000, audioBitsPerSecond: 48000 };
+      const mr = new MediaRecorder(st, mime && st.getVideoTracks().length ? { ...opts, mimeType: mime } : opts), ch = [];
+      mr.ondataavailable = e => { if (e.data.size) ch.push(e.data); };
+      mr.onstop = () => { const b = new Blob(ch, { type: mr.mimeType || 'video/webm' }); if (b.size) upload(b, { kind: 'sos', room: S ? S.code : room, token: cap.token }, cap.stopped ? 'SOS recording saved privately' : ''); part(); };
+      mr.start(2000); cap.full = { mr };
+      cap.pt = setTimeout(() => { if (mr.state !== 'inactive') mr.stop(); }, 5 * 60000);
+    } catch (e) {}
+  };
+  part();
   const aud = new MediaStream(st.getAudioTracks());
   const seg = () => {
     if (cap.stopped || !aud.getTracks().length) return;
@@ -597,10 +615,10 @@ async function startSosCapture(token) {
   }
 }
 function stopSosCapture() {
-  const cap = sosCap; if (!cap) return; sosCap = null; cap.stopped = true; clearInterval(cap.fi);
+  const cap = sosCap; if (!cap) return; sosCap = null; cap.stopped = true; clearInterval(cap.fi); clearTimeout(cap.pt);
   const end = () => { if (cap.st) cap.st.getTracks().forEach(t => t.stop()); };
   if (cap.full && cap.full.mr.state !== 'inactive') {
-    cap.full.mr.onstop = () => { end(); const b = new Blob(cap.full.ch, { type: cap.full.mr.mimeType || 'video/webm' }); if (b.size) upload(b, { kind: 'sos', room: S ? S.code : room, token: cap.token }, 'SOS recording saved privately'); };
+    cap.full.mr.addEventListener('stop', end);
     try { cap.full.mr.stop(); } catch (e) { end(); }
   } else end();
 }
