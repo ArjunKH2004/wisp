@@ -74,7 +74,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   const pins = []; for (const p of P) pins.push(await p.pg.$$eval('.startpin', e => e.length));
   console.log('start point on game maps during head start:', pins.join(','));
   await sleep(2000);
-  for (const p of P) await p.pg.screenshot({ path: `${OUT}/draw-${p.name}.png` });
+  for (const p of P) { await p.pg.waitForSelector('#dres .badge', { timeout: 8000 }).catch(() => {}); await p.pg.screenshot({ path: `${OUT}/draw-${p.name}.png` }); }
   for (const p of P) { const b = await p.pg.$('#dgo'); if (b) await b.click(); }
   await sleep(500);
   const roles = [];
@@ -83,7 +83,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   const seeker = P[roles.indexOf('WANDERER')], hidersP = P.filter((_, i) => roles[i] === 'WISP');
   fs.renameSync(`${OUT}/draw-${seeker.name}.png`, OUT + '/draw-seeker.png'); fs.renameSync(`${OUT}/draw-${hidersP[0].name}.png`, OUT + '/draw-hider.png');
   for (const p of P) try { fs.unlinkSync(`${OUT}/draw-${p.name}.png`); } catch (e) {}
-  await hidersP[0].pg.screenshot({ path: OUT + '/hider.png' });
+  await sleep(1500); await hidersP[0].pg.screenshot({ path: OUT + '/hider.png' });
   // privacy check: seekers must never receive live hider positions
   const leak = await seeker.pg.evaluate(() => [...document.querySelectorAll('.light')].length);
   console.log('hider lights visible to seeker (must be 0):', leak);
