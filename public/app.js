@@ -710,6 +710,25 @@ function playReel(groups, T0) {
 }
 
 /* ================= boot ================= */
+// Wisp is played outdoors on phones. On a desktop, show a QR code to open it on a phone instead.
+// Tablets count as mobile. Add ?desktop=1 to the URL to open the game on a computer anyway (for testing).
+function onPhone() {
+  const ua = navigator.userAgent;
+  if (navigator.userAgentData && navigator.userAgentData.mobile) return true;
+  if (/Android|iPhone|iPad|iPod|Mobile|Silk|Kindle/i.test(ua)) return true;
+  if (/Macintosh/.test(ua) && navigator.maxTouchPoints > 1) return true; // iPad in desktop mode
+  return matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
+}
+if (!onPhone() && !/[?&]desktop=1\b/.test(location.search)) {
+  const url = location.origin + '/';
+  const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
+  $('#app').innerHTML = `<div class="scroll desktop"><h1>Wisp</h1><p class="tag">Stay Unseen</p>
+    <div class="card"><h2>Open Wisp on your phone</h2>
+    <p class="dim">Wisp is real-world hide and seek. It needs your phone’s GPS, camera and walkie-talkie, so it only runs on mobile.</p>
+    <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
+    <p class="small">Scan with your phone’s camera, or open <b>${esc(location.host)}</b> in its browser.</p></div></div>`;
+  return;
+}
 connect();
 render();
 if (room) startGeo();

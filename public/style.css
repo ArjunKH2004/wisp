@@ -108,3 +108,8 @@ p{margin:0 0 10px}
 .drawn{font-size:22px;font-weight:800;min-height:34px}
 .maplibregl-ctrl-attrib{font-size:10px}
 @media(prefers-reduced-motion:reduce){.light,.sosd{animation:none}}
+/* desktop: ask to open on a phone */
+.desktop{max-width:440px;margin:0 auto;text-align:center;padding-top:8vh}
+.desktop h2{margin:0 0 6px;font-size:20px}
+.desktop .qr{background:#fff;padding:12px;border-radius:16px;width:220px;margin:16px auto}
+.desktop .qr svg{width:100%;height:auto;display:block}

@@ -7,16 +7,20 @@ const fs = require('fs');
 const os = require('os');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const OUT = process.env.SHOTS || '/tmp';
+const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36';
 (async () => {
   const root = path.join(__dirname, '..');
   const state = fs.mkdtempSync(path.join(os.tmpdir(), 'wisp-test-'));
   // Like production: the rooms Worker, and the Pages site bound to it (Wrangler links them locally).
   const run = args => spawn(path.join(root, 'node_modules/.bin/wrangler'), args,
     { cwd: root, env: { ...process.env, WRANGLER_SEND_METRICS: 'false', CI: '1' }, stdio: ['ignore', 'inherit', 'inherit'], detached: true });
-  const procs = [
-    run(['dev', '--config', 'test/rooms.test.jsonc', '--port', '3112', '--inspector-port', '9312', '--ip', '127.0.0.1', '--persist-to', state]),
-    run(['pages', 'dev', 'public', '--port', '3111', '--inspector-port', '9311', '--ip', '127.0.0.1', '--persist-to', state, '--r2', 'MEDIA=wisp-media']),
-  ];
+  // Start them one at a time: they share the local storage folder.
+  const procs = [run(['dev', '--config', 'test/rooms.test.jsonc', '--port', '3112', '--inspector-port', '9312', '--ip', '127.0.0.1', '--persist-to', state])];
+  for (let i = 0; ; i++) {
+    try { await fetch('http://127.0.0.1:3112/'); break; } catch (e) {}
+    if (i > 120) throw new Error('The rooms Worker did not start'); await sleep(500);
+  }
+  procs.push(run(['pages', 'dev', 'public', '--port', '3111', '--inspector-port', '9311', '--ip', '127.0.0.1', '--persist-to', state, '--r2', 'MEDIA=wisp-media']));
   const stop = () => { for (const p of procs) try { process.kill(-p.pid, 'SIGTERM'); } catch (e) {} };
   process.on('exit', stop);
   for (let i = 0; ; i++) { // wait until the site can reach a room
@@ -24,12 +28,17 @@ const OUT = process.env.SHOTS || '/tmp';
     if (i > 120) throw new Error('Wrangler did not start'); await sleep(500);
   }
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
+  { // a desktop browser is asked to open the game on a phone
+    const dp = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+    await dp.goto('http://127.0.0.1:3111/'); await dp.waitForSelector('.desktop .qr svg');
+    console.log('desktop page:', (await dp.textContent('.desktop h2')).trim()); await dp.screenshot({ path: OUT + '/desktop.png' });
+  }
   const base = { lat: 9.9312, lng: 76.2673 };
   const names = ['Asha', 'Maya', 'Arjun', 'Leo'];
   const errors = [];
   const P = [];
   for (let i = 0; i < 4; i++) {
-    const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, deviceScaleFactor: +(process.env.DSF || 1), geolocation: { latitude: base.lat + i * 0.0006, longitude: base.lng + i * 0.0004, accuracy: 8 }, permissions: ['geolocation', 'camera', 'microphone'] });
+    const ctx = await browser.newContext({ viewport: { width: 390, height: 780 }, userAgent: PHONE_UA, isMobile: true, hasTouch: true, deviceScaleFactor: +(process.env.DSF || 1), geolocation: { latitude: base.lat + i * 0.0006, longitude: base.lng + i * 0.0004, accuracy: 8 }, permissions: ['geolocation', 'camera', 'microphone'] });
     await ctx.addInitScript(() => localStorage.setItem('hs:contacts', JSON.stringify([{ name: 'Mom', phone: '+15550100' }, { name: '', phone: '' }])));
     const pg = await ctx.newPage();
     pg.on('pageerror', e => errors.push(names[i] + ': ' + e.message));
