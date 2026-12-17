@@ -6,14 +6,41 @@ const offset = (p, dx, dy) => ({ lat: p.lat + dy / M_LAT, lng: p.lng + dx / mLng
 const circle = (c, r, n = 72) => { const pts = []; for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, p = offset(c, Math.cos(a) * r, Math.sin(a) * r); pts.push([p.lng, p.lat]); } return pts; };
 const FLAME = 'M38 6C40 15 50 21 50 33.5A12 12 0 0 1 26 33.5C26 25 33 22 34 15C35.5 19 37 21 38 6Z';
 // The brand mark is the burning pixel flame (sprite sheet in /sprites, styled by .pxflame).
-// The wordmark: "wisp" with a live flame as the dot of the i (letters in /sprites/wordmark.png, 146x91,
-// drawn by tools/make-sprites.py). Height in CSS px; multiples of 91 keep every pixel square.
+// The wordmark: "wisp" with a live flame as the dot of the i (letters in /sprites/wordmark.png, 146x92,
+// drawn by tools/make-sprites.py). Height in CSS px; multiples of 92 keep every pixel square.
 // Add the class "out" to snuff the flame.
-const WORDMARK = (h = 91, cls = '') => `<span class="wordmark ${cls}" style="--h:${h}px" role="img" aria-label="WISP"><span class="wmflame"></span></span>`;
+const WORDMARK = (h = 92, cls = '') => `<span class="wordmark ${cls}" style="--wm-h:${h}px" role="img" aria-label="WISP"><span class="wmflame"></span></span>`;
+// Entry animation: a wisp drifts up from the bottom of the screen, wanders, and settles on the i of the
+// wordmark, which lights up as it lands; the rest of the screen fades in after. `root` holds a .lockup.
+// Once per page load; skipped with reduced motion; a tap anywhere finishes it at once.
+let introPlayed = false;
+function introWisp(root, onLand) {
+  const wm = root && root.querySelector('.lockup .wordmark'), slot = wm && wm.querySelector('.wmflame');
+  if (!slot || introPlayed || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  introPlayed = true;
+  root.classList.add('intro'); wm.classList.add('unlit');
+  const fly = document.createElement('span'); fly.className = 'pxflame wispfly'; fly.setAttribute('aria-hidden', 'true');
+  document.body.appendChild(fly);
+  const go = () => {
+    const r = slot.getBoundingClientRect(), W = innerWidth, H = innerHeight, px = v => Math.round(v) + 'px';
+    fly.style.width = px(r.width); fly.style.height = px(r.height);
+    // a loose, wandering path that ends exactly on the flame's place above the i
+    const path = [[W * 0.24, H + r.height, 0.4, 0], [W * 0.78, H * 0.7, 0.5, 0.26], [W * 0.2, H * 0.5, 0.6, 0.52], [r.left + r.width * 1.6, r.top + r.height * 1.2, 0.8, 0.78], [r.left, r.top, 1, 1]];
+    const anim = fly.animate(path.map(([x, y, sc, off], i) => ({ transform: `translate(${px(x)},${px(y)}) scale(${sc})`, opacity: i ? 1 : 0, offset: off, easing: 'ease-in-out' })), { duration: 2800, fill: 'forwards' });
+    const land = () => {
+      removeEventListener('pointerdown', skip, true);
+      fly.remove(); wm.classList.remove('unlit'); wm.classList.add('lit'); root.classList.add('intro-done');
+      if (onLand) onLand();
+    };
+    const skip = () => anim.finish();
+    anim.onfinish = land; addEventListener('pointerdown', skip, true);
+  };
+  // measure once the fonts are in, because the text around the wordmark can move it
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(() => requestAnimationFrame(go));
+}
 // Maker credit, shown on the home, desktop and TV linking screens (never during play).
 const SOCIALS = [['kharjun.com', 'https://kharjun.com/'], ['LinkedIn', 'https://www.linkedin.com/in/kharjun/'], ['Behance', 'https://www.behance.net/arjunkh'], ['Instagram', 'https://www.instagram.com/a.rjunnn._/']];
-const CREDITS = `<nav class="credits" aria-label="Made by"><span>Made by</span><div>${SOCIALS.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('<i aria-hidden="true">·</i>')}</div></nav>`;
-const LOGO = (size = 44) => `<span class="pxflame logo" style="--s:${size}px" aria-hidden="true"></span>`;
+const CREDITS = `<nav class="credits" aria-label="Made by"><p class="by">made by K H Arjun</p><div>${SOCIALS.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('')}</div></nav>`;
 
 const STYLE = 'https://tiles.openfreemap.org/styles/fiord';
 const BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#111D32' } }] };
@@ -70,5 +97,5 @@ function drawZones(map, zone, next, nogo) {
   setData(map, 'nogo', fc((nogo || []).map(n => poly([circle(n, n.r, 40)]))));
 }
 
-window.WISP = { M_LAT, mLng, offset, circle, FLAME, LOGO, WORDMARK, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+window.WISP = { M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();

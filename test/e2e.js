@@ -53,11 +53,19 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
     P.push({ ctx, pg, name: names[i] });
   }
   const [host] = P;
-  await sleep(800); await host.pg.screenshot({ path: OUT + '/home.png' });
+  await sleep(3600); await host.pg.screenshot({ path: OUT + '/home.png' }); // after the wisp has landed
+  { // home-screen errors: empty name and a short code, then a code with no room behind it
+    const p = P[1];
+    await p.pg.fill('#nm', ''); await p.pg.fill('#jc', 'ZZ'); await p.pg.click('#join'); await sleep(200);
+    console.log('home errors:', await p.pg.textContent('#nmerr'), '|', await p.pg.textContent('#jcerr'));
+    await p.pg.fill('#nm', p.name); await p.pg.fill('#jc', 'QQQQ'); await p.pg.click('#join');
+    await p.pg.waitForSelector('#jcerr:not([hidden])', { timeout: 8000 }); console.log('unknown room:', await p.pg.textContent('#jcerr'));
+    await p.pg.fill('#nm', ''); await p.pg.click('#join'); await sleep(300); await p.pg.screenshot({ path: OUT + '/home-errors.png' });
+  }
   await host.pg.fill('#nm', 'Asha'); await host.pg.click('#create');
-  await host.pg.waitForSelector('.code'); const code = (await host.pg.textContent('.code')).trim();
+  await host.pg.waitForSelector('.codebox'); const code = (await host.pg.textContent('.codebox')).trim();
   console.log('room', code);
-  for (const p of P.slice(1)) { await p.pg.fill('#nm', p.name); await p.pg.fill('#jc', code); await p.pg.click('#join'); await p.pg.waitForSelector('.code'); }
+  for (const p of P.slice(1)) { await p.pg.fill('#nm', p.name); await p.pg.fill('#jc', code); await p.pg.click('#join'); await p.pg.waitForSelector('.codebox'); }
   await sleep(1500);
   // the host's location becomes the start point automatically, and everyone sees it on the lobby map
   await host.pg.waitForSelector('.startpin', { timeout: 10000 });
@@ -168,7 +176,11 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   for (const p of P) console.log(p.name, 'end:', (await p.pg.textContent('.big').catch(() => '?')));
   await sleep(1500); console.log('TV at the end:', (await tvp.textContent('#over .big')).trim()); await tvShot('over', 0);
   { // the TV shows everyone live, but never gets catch codes, player ids, the SOS link or the safety log
-    const bad = tvFrames.filter(f => /"(catchCode|id|pid|token|safety|responders|tvKey)"\s*:/.test(f.replace(/"game":\{"id"/g, '"game":{"gid"')));
+    // (the game's id and no-go area ids are public: no-go areas are drawn on the TV map)
+    const pub = f => f.replace(/"game":\{"id"/g, '"game":{"gid"').replace(/\{"id":"[0-9a-f]+","lat"/g, '{"ngid":"x","lat"');
+    const PRIV = /"(catchCode|id|pid|token|safety|responders|tvKey)"\s*:/;
+    const bad = tvFrames.filter(f => PRIV.test(pub(f)));
+    if (bad.length) console.log('private key on the TV:', pub(bad[0]).match(PRIV)[1], pub(bad[0]).slice(Math.max(0, pub(bad[0]).search(PRIV) - 80), pub(bad[0]).search(PRIV) + 40));
     console.log('TV frames:', tvFrames.length, '| with positions:', tvFrames.filter(f => /"positions":\[\{/.test(f)).length, '| with private data (must be 0):', bad.length);
   }
   await sleep(7000);

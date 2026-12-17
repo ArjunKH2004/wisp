@@ -164,6 +164,21 @@ def icons():
     for (x, y) in fill:
         if any((x + dx, y + dy) not in fill for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))): im.putpixel((x, y), GREY)
     out['caught'] = im.crop(im.getbbox())
+    # lobby: the host's crown, and the Leave Room and Invite icons (drawn in cyan, shown at 2x)
+    for name, rows in (
+        ('crown', ["#....##....#", "#....##....#", "##..####..##", "###.####.###", "############", "############", "############", "............"]),
+        ('leave', ["####....", "#.......", "#....#..", "#.######", "#....#..", "#.......", "####....", "........"]),
+        ('invite', [".##.....", "####....", "####..#.", ".##..###", "......#.", ".##.....", "####....", "####...."]),
+    ):
+        im = Image.new('RGBA', (len(rows[0]), len(rows)), CLEAR)
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                if ch == '#': im.putpixel((x, y), INNER)
+        out[name] = im
+    # every sprite has even width and height (DESIGN.md): pad odd ones with a clear row/column
+    for k, im in out.items():
+        if im.width % 2 or im.height % 2:
+            even = Image.new('RGBA', (im.width + im.width % 2, im.height + im.height % 2), CLEAR); even.alpha_composite(im); out[k] = even
     return out
 
 def icon_svg(sheet):
@@ -208,7 +223,7 @@ def wordmark():
     GAP = 5                                                       # clear space between the flame and the i
     top_pad = fh - 2 + GAP                                        # flame rows 0..22 (x2), then the gap, then the stem
     cw, chh = wb[2] - wb[0], (wb[3] - wb[1]) + top_pad - (stem_top - wb[1])
-    cw += cw % 2
+    cw += cw % 2; chh += chh % 2                                 # even sizes only (DESIGN.md)
     canvas = Image.new('RGBA', (cw, chh), CLEAR)
     oy = top_pad - (stem_top - wb[1])                             # where the letters' top lands on the canvas
     for y in range(wb[1], wb[3]):

@@ -27,9 +27,9 @@ function setup(msg) {
   const room = fromUrl || (link && link.room) || '';
   tv.className = 'setup';
   tv.innerHTML = `<form class="card" id="f" autocomplete="off">
-    <div class="lockup">${WORDMARK(91)}<p class="tag">Stay Unseen.</p></div>
+    <div class="lockup">${WORDMARK(92)}<p class="tag">stay unseen</p></div>
     <h2>Show a game on this screen</h2>
-    <p class="dim">The host finds the link and password on their phone, in the room lobby under <b>Big screen</b>. It's made for an audience: everyone appears on the map, moving live.</p>
+    <p class="dim">The host finds the link and password on their phone, in the room lobby under <b>Show the game on a TV or laptop</b>. It's made for an audience: everyone appears on the map, moving live.</p>
     <label for="rc">Room code</label><input id="rc" maxlength="4" value="${esc(room)}" placeholder="ABCD" required>
     <label for="pw">Password</label><input id="pw" inputmode="numeric" maxlength="6" placeholder="6 digits" required ${room ? 'autofocus' : ''}>
     ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
@@ -37,6 +37,7 @@ function setup(msg) {
     ${CREDITS}
   </form>`;
   if (!room) $('#rc').focus();
+  WISP.introWisp(tv);
   $('#f').onsubmit = e => {
     e.preventDefault();
     const r = cleanCode($('#rc').value), k = $('#pw').value.replace(/\D/g, '');
@@ -47,7 +48,7 @@ function setup(msg) {
 
 function connect() {
   clearTimeout(retryT); disconnect();
-  if (!built) { tv.className = 'setup'; tv.innerHTML = `<div class="card"><div class="lockup">${WORDMARK(91)}<p class="tag">Connecting…</p></div></div>`; }
+  if (!built) { tv.className = 'setup'; tv.innerHTML = `<div class="card"><div class="lockup">${WORDMARK(92)}<p class="tag">Connecting…</p></div></div>`; }
   const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?room=' + link.room);
   sock.onopen = () => sock.send(JSON.stringify({ t: 'tv', key: link.key }));
   sock.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onMsg(m); };
@@ -61,7 +62,7 @@ function connect() {
 function disconnect() { clearTimeout(retryT); if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; } }
 
 function onMsg(m) {
-  if (m.t === 'error') { if (m.closed && (built || (saved && link === saved))) { closedFinal(); return; } link = null; store.del(); setup(m.text); return; }
+  if (m.t === 'error') { if (m.closed && (built || (saved && link === saved))) { closedFinal(); return; } link = null; store.del(); setup(m.text.replace('under Big screen', 'under “Show the game on a TV or laptop”')); return; } // (older servers still say “Big screen”)
   if (m.t !== 'tv') return;
   const prev = S; S = m; recvAt = Date.now();
   if (!built) build();
@@ -78,7 +79,7 @@ function build() {
   tv.innerHTML = `<div class="stage">
     <div class="mapbox">
       <div id="map"></div>
-      <div class="mtop"><div class="chip brandchip">${WORDMARK(36)}<span id="rcode"></span></div><div id="phase" class="phase"></div><button id="fs" class="chip fsb">Full screen</button></div>
+      <div class="mtop"><div class="chip brandchip">${WORDMARK(40)}<span id="rcode"></span></div><div id="phase" class="phase"></div><button id="fs" class="chip fsb">Full screen</button></div>
       <div id="sos" class="sos" hidden></div>
       <div id="over" class="over" hidden></div>
       <div id="pops" class="pops" aria-live="polite"></div>
@@ -111,7 +112,7 @@ function isClosed() {
   if (S.players.some(p => p.online)) { lastOnline = Date.now(); return false; }
   return !S.players.length || Date.now() - lastOnline >= CLOSE_AFTER;
 }
-const closedCard = (code, final) => `<div class="card"><div class="lockup">${WORDMARK(91)}<p class="tag">Stay Unseen.</p></div>
+const closedCard = (code, final) => `<div class="card"><div class="lockup">${WORDMARK(92)}<p class="tag">stay unseen</p></div>
   <div class="big ended">Room closed</div>
   <p>${final ? `Room ${esc(code)} has closed.` : `Everyone has left room ${esc(code)}.`}</p>
   <p class="dim">${final ? 'Start a new room on a phone, then link this screen with its password.' : 'If players come back, the game shows here again.'}</p>

@@ -23,7 +23,11 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 | Game rooms (`src/rooms.js`, `rooms/`) | A small Cloudflare Worker named `wisp-rooms`. Each room is a Durable Object (SQLite-backed) that uses WebSocket hibernation and alarms for the game clock |
 | Clips and SOS recordings | Stored in each room's Durable Object (SQLite), split into 1 MB parts. No R2 and no card needed |
 
-**Look:** everything is pixel art. Wisps are animated pixel flames, drawn frame by frame in sprite sheets (`public/sprites/`), and the map is drawn at low resolution and scaled up without smoothing. `tools/make-sprites.py` (Python with Pillow) redraws every sprite and `public/icon.svg`; run it after changing a colour or a frame. Fonts and their licences are listed in `public/fonts/FONTS.txt`. The emergency-contact page (`live.html`) stays in a plain system font so it is easy to read in a hurry.
+**Look:** everything is pixel art. Wisps are animated pixel flames, drawn frame by frame in sprite sheets (`public/sprites/`), and the map is drawn at low resolution and scaled up without smoothing. `tools/make-sprites.py` (Python with Pillow) redraws every sprite and `public/icon.svg`; run it after changing a colour or a frame. Fonts and their licences are listed in `public/fonts/FONTS.txt`. The emergency-contact page (`live.html`) stays in a plain system font so it is easy to read in a hurry. Every screen follows one design system, `public/tokens.css`, documented in `DESIGN.md`; run `python3 tools/check-design.py` before pushing a style change.
+
+**Intro and sounds:** the home screen opens with a wisp flying in and lighting the wordmark. Game moments (joins, the draw, head start over, glimpses, zone warnings, catches, the end) have small chiptune sounds made in the browser; they can be switched off in the lobby.
+
+**Walkie-talkie:** voice clips play through a handheld-radio filter on the listener's phone (voice band only, a little overdrive and hiss, and a squelch burst at the start and end). The clip sent over the network stays clean.
 
 `src/game.js` holds the game rules. Players only ever see the pages.dev address. The rooms Worker has no public URL of its own, because Pages can use a Durable Object but can't host one.
 

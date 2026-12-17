@@ -28,8 +28,8 @@ function toast(text, ms = 3500) { let t = $('#toast'); if (!t) { t = document.cr
 /* ================= identity and preferences ================= */
 let pid = LS.get('pid', '');
 if (!/^[a-f0-9]{32}$/.test(pid)) { pid = hex(16); LS.set('pid', pid); }
-const prefs = { name: LS.get('name', ''), contacts: LS.get('contacts', [{ name: '', phone: '' }, { name: '', phone: '' }]), sosMode: LS.get('sosMode', 'loud'), cam: LS.get('cam', 'environment') };
-const savePrefs = () => { LS.set('name', prefs.name); LS.set('contacts', prefs.contacts); LS.set('sosMode', prefs.sosMode); LS.set('cam', prefs.cam); };
+const prefs = { name: LS.get('name', ''), contacts: LS.get('contacts', [{ name: '', phone: '' }, { name: '', phone: '' }]), sosMode: LS.get('sosMode', 'loud'), cam: LS.get('cam', 'environment'), sfx: LS.get('sfx', true) };
+const savePrefs = () => { LS.set('name', prefs.name); LS.set('contacts', prefs.contacts); LS.set('sosMode', prefs.sosMode); LS.set('cam', prefs.cam); LS.set('sfx', prefs.sfx); };
 let room = LS.get('room', null);
 let pendingDraw = null;
 const joinParam = (new URLSearchParams(location.search).get('join') || '').toUpperCase().slice(0, 4);
@@ -55,20 +55,27 @@ const online = () => ws && ws.readyState === 1;
 
 function onMsg(m) {
   switch (m.t) {
-    case 'joined': room = m.code; creating = false; LS.set('room', room); break;
+    case 'joined': room = m.code; creating = false; LS.set('room', room); sfx('join'); break;
     case 'state': {
-      const prevState = S && S.state, prevSos = S && S.sos;
+      const prevState = S && S.state, prevSos = S && S.sos, prevS = S;
       S = m; recvAt = Date.now(); clockOffset = m.serverNow - Date.now();
       if (prevState === 'play' && m.state === 'over') onGameOver();
       onSosChange(prevSos, m.sos);
+      stateSounds(prevS, m);
       render(); break;
     }
-    case 'error': if (!S) { room = null; LS.del('room'); disconnect(); } toast(m.text, 5000); render(); break;
+    case 'error': {
+      const joining = !S && !!room;
+      if (!S) { room = null; LS.del('room'); disconnect(); }
+      // a failed join shows under the room code on the home screen; anything else is a toast
+      if (joining && screen === 'home' && fieldErr('jc', m.text === 'No room with that code.' ? BAD_CODE : m.text)) { render(); break; }
+      toast(m.text, 5000); render(); break;
+    }
     // The draw arrives just before the game state; show it once the game screen (and your role) is there.
     case 'draw': pendingDraw = m.seekers; if (screen === 'play' && S.you.role) { showDraw(pendingDraw); pendingDraw = null; } break;
     case 'tvKey': showTvLink(m.key); break;
-    case 'catchResult': toast(m.text); if (m.ok) closeModal(); break;
-    case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); break;
+    case 'catchResult': toast(m.text); if (m.ok) closeModal(); else sfx('error'); break;
+    case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); sfx('caught'); break;
     case 'ptt': queueAudio(m.data, m.mime, `${m.from} is talking`); break;
     case 'sosAlarm': startAlarm(m.name); break;
     case 'sosmedia':
@@ -110,16 +117,134 @@ async function nextAudio() {
   audioBusy = true; if (item.label) toast(item.label, 2500);
   const bytes = Uint8Array.from(atob(item.data), c => c.charCodeAt(0));
   const c = ac();
-  try {
-    if (!c || c.state !== 'running') throw new Error('locked');
-    const buf = await c.decodeAudioData(bytes.buffer.slice(0));
-    const src = c.createBufferSource(); src.buffer = buf; src.connect(c.destination); src.onended = nextAudio; src.start();
-  } catch (e) {
-    const url = URL.createObjectURL(new Blob([bytes], { type: item.mime || 'audio/webm' }));
-    const a = new Audio(url); a.onended = () => { URL.revokeObjectURL(url); nextAudio(); };
+  const url = () => URL.createObjectURL(new Blob([bytes], { type: item.mime || 'audio/webm' }));
+  if (!c || c.state !== 'running') { // audio still locked: plain playback, no filter
+    const u = url(), a = new Audio(u); a.onended = () => { URL.revokeObjectURL(u); nextAudio(); };
     a.play().catch(() => { toast('Tap anywhere to hear audio'); audioBusy = false; });
+    return;
+  }
+  const r = radio(c), done = () => { r.close(); setTimeout(nextAudio, 240); };
+  try {
+    const buf = await c.decodeAudioData(bytes.buffer.slice(0));
+    const src = c.createBufferSource(); src.buffer = buf; src.connect(r.input); src.onended = done; src.start(c.currentTime + RADIO_OPEN);
+  } catch (e) { // some browsers can't decode the clip in Web Audio (Safari and webm): route an <audio> through the same filter
+    const u = url(), a = new Audio(u);
+    try { c.createMediaElementSource(a).connect(r.input); } catch (err) {}
+    a.onended = () => { URL.revokeObjectURL(u); done(); };
+    setTimeout(() => a.play().catch(() => { r.close(); toast('Tap anywhere to hear audio'); audioBusy = false; }), RADIO_OPEN * 1000);
   }
 }
+
+// Walkie-talkie voice: everything heard over the radio goes through a handheld-radio filter.
+// Voice band only (320 Hz to 3 kHz), a push in the upper mids, soft overdrive, hard compression,
+// a low hiss under it, and a burst of squelch as the channel opens and again as it closes.
+const RADIO_OPEN = 0.16; // seconds of squelch before the voice starts
+let noiseBuf = null;
+function noise(c) {
+  if (!noiseBuf) { noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
+  const s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true; return s;
+}
+function filt(c, type, f, q, gain) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (gain) b.gain.value = gain; return b; }
+function squelch(c, at, len) {
+  const s = noise(c), bp = filt(c, 'bandpass', 2200, 0.6), g = c.createGain();
+  g.gain.setValueAtTime(0.18, at); g.gain.setValueAtTime(0.18, at + len * 0.6); g.gain.exponentialRampToValueAtTime(0.001, at + len);
+  s.connect(bp); bp.connect(g); g.connect(c.destination); s.start(at); s.stop(at + len + 0.02);
+}
+function radio(c) {
+  const t = c.currentTime;
+  const hp = filt(c, 'highpass', 320, 0.7), hp2 = filt(c, 'highpass', 320, 0.7);
+  const mid = filt(c, 'peaking', 1800, 1.2, 8);
+  const lp = filt(c, 'lowpass', 3000, 0.7), lp2 = filt(c, 'lowpass', 3000, 0.7);
+  const drive = c.createWaveShaper(), n = 1024, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = i * 2 / n - 1; curve[i] = Math.tanh(x * 4) / Math.tanh(4); }
+  drive.curve = curve; drive.oversample = '2x';
+  const comp = c.createDynamicsCompressor(); comp.threshold.value = -30; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.12;
+  const out = c.createGain(); out.gain.value = 0.9;
+  hp.connect(hp2); hp2.connect(mid); mid.connect(drive); drive.connect(lp); lp.connect(lp2); lp2.connect(comp); comp.connect(out); out.connect(c.destination);
+  const hiss = noise(c), hb = filt(c, 'bandpass', 2600, 0.5), hg = c.createGain(); hg.gain.value = 0.02;
+  hiss.connect(hb); hb.connect(hg); hg.connect(c.destination); hiss.start(t);
+  squelch(c, t, RADIO_OPEN);
+  let closed = false;
+  return {
+    input: hp,
+    close() {
+      if (closed) return; closed = true;
+      const e = c.currentTime; squelch(c, e, 0.2); hg.gain.setTargetAtTime(0, e + 0.12, 0.03); hiss.stop(e + 0.3);
+      setTimeout(() => { try { hp.disconnect(); out.disconnect(); hg.disconnect(); } catch (err) {} }, 600);
+    },
+  };
+}
+// Game sounds: tiny chiptune effects synthesised on the spot (no audio files to download).
+// Off with the "Game sounds" switch. The SOS alarm and walkie-talkie voices always play, and a silent
+// SOS sender's phone stays completely quiet.
+const SFX_VOL = 0.12;
+const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
+function blip(c, at, f, len, o = {}) {
+  const osc = c.createOscillator(), g = c.createGain(), v = SFX_VOL * (o.vol || 1);
+  osc.type = o.type || 'square'; osc.frequency.setValueAtTime(f, at);
+  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, at + len);
+  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(v, at + 0.006); g.gain.setValueAtTime(v, at + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  osc.connect(g); g.connect(c.destination); osc.start(at); osc.stop(at + len + 0.02);
+}
+function puff(c, at, len, f, vol = 1) {
+  const s = noise(c), lp = filt(c, 'lowpass', f, 0.7), g = c.createGain();
+  g.gain.setValueAtTime(SFX_VOL * vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
+  s.connect(lp); lp.connect(g); g.connect(c.destination); s.start(at); s.stop(at + len + 0.02);
+}
+const tune = (c, at, notes, step, o = {}) => notes.forEach((n, i) => n && blip(c, at + i * step, NOTE(n), o.len || step * 0.9, o));
+const SFX = {
+  tap:     (c, t) => blip(c, t, NOTE(84), 0.03, { vol: 0.3 }),
+  error:   (c, t) => tune(c, t, [45, 45], 0.09, { len: 0.07, vol: 0.6 }),
+  join:    (c, t) => tune(c, t, [76, 81], 0.07, { type: 'triangle', vol: 0.9 }),
+  leave:   (c, t) => tune(c, t, [81, 76], 0.07, { type: 'triangle', vol: 0.7 }),
+  roll:    (c, t) => { for (let i = 0; i < 16; i++) puff(c, t + i * 0.11, 0.05, 3000, 0.5); },
+  wisp:    (c, t) => { tune(c, t, [72, 76, 79, 84, 88], 0.07, { type: 'triangle' }); blip(c, t + 0.35, NOTE(96), 0.3, { type: 'sine', vol: 0.4 }); },
+  wander:  (c, t) => tune(c, t, [55, 0, 51], 0.16, { len: 0.22, vol: 0.8 }),
+  release: (c, t) => { tune(c, t, [55, 55, 62], 0.13, { len: 0.11 }); blip(c, t + 0.39, NOTE(62), 0.4, { vol: 0.8 }); },
+  ping:    (c, t) => { blip(c, t, NOTE(96), 0.35, { type: 'sine', to: NOTE(91) }); blip(c, t + 0.2, NOTE(96), 0.3, { type: 'sine', to: NOTE(91), vol: 0.35 }); },
+  warn:    (c, t) => tune(c, t, [76, 72, 76, 72], 0.17, { type: 'triangle', len: 0.14 }),
+  shrink:  (c, t) => { blip(c, t, NOTE(79), 0.5, { type: 'triangle', to: NOTE(55) }); blip(c, t + 0.1, NOTE(74), 0.45, { type: 'triangle', to: NOTE(50), vol: 0.5 }); },
+  snuff:   (c, t) => { puff(c, t, 0.4, 900); blip(c, t, NOTE(72), 0.35, { type: 'sine', to: NOTE(48), vol: 0.7 }); },
+  gotone:  (c, t) => tune(c, t, [72, 79, 84, 91], 0.06, { vol: 0.8 }),
+  caught:  (c, t) => { puff(c, t, 0.4, 900); tune(c, t + 0.15, [72, 67, 64, 60], 0.15, { type: 'triangle' }); },
+  tick:    (c, t) => blip(c, t, NOTE(90), 0.03, { vol: 0.4 }),
+  go:      (c, t) => blip(c, t, NOTE(84), 0.25, { vol: 0.6 }),
+  win:     (c, t) => { tune(c, t, [72, 76, 79, 84, 0, 79, 84], 0.1, { type: 'triangle' }); blip(c, t + 0.7, NOTE(88), 0.5, { type: 'triangle' }); },
+  lose:    (c, t) => tune(c, t, [67, 63, 60, 0, 55], 0.18, { type: 'triangle', len: 0.2 }),
+  resume:  (c, t) => tune(c, t, [79, 84], 0.1, { type: 'triangle', len: 0.2 }),
+  light:   (c, t) => { puff(c, t, 0.3, 2400, 0.5); tune(c, t + 0.05, [84, 88, 91, 96], 0.05, { type: 'triangle', vol: 0.7 }); blip(c, t + 0.25, NOTE(100), 0.4, { type: 'sine', vol: 0.3 }); },
+  keyup:   (c, t) => tune(c, t, [88, 93], 0.04, { len: 0.035, vol: 0.5 }),
+  roger:   (c, t) => tune(c, t, [93, 88], 0.06, { len: 0.05, vol: 0.5 }),
+};
+const quietPhone = () => !!(S && S.sos && S.sos.pid === S.you.id && S.sos.silent);
+function sfx(name) {
+  if (prefs.sfx === false || quietPhone()) return;
+  const c = ac(); if (!c || c.state !== 'running' || !SFX[name]) return;
+  try { SFX[name](c, c.currentTime + 0.01); } catch (e) {}
+}
+// Every button gives a soft click (the big in-game ones have their own sounds).
+document.addEventListener('click', e => { const b = e.target.closest('button'); if (b && !b.disabled && !b.matches('.talk,.sosb,#join,#create,#start,#dgo')) sfx('tap'); }, true);
+// Sounds for what just changed in the room: who came and went, the game's big moments, catches, the end.
+function stateSounds(a, b) {
+  if (!a || !b || !a.you || !b.you) return;
+  const me = b.you, g = b.game, pg = a.game;
+  if (b.state === 'lobby' && a.state === 'lobby') {
+    if (b.players.length > a.players.length) sfx('join'); else if (b.players.length < a.players.length) sfx('leave');
+    return;
+  }
+  if (a.state === 'play' && b.state === 'over') { const w = g && g.over; sfx(w === 'sos' ? 'resume' : (w === 'hiders') === (me.role === 'hider' || (me.role === 'spectator' && a.you.role === 'hider')) ? 'win' : 'lose'); return; }
+  if (!g || !pg || pg.id !== g.id || b.state !== 'play') return;
+  if (!pg.released && g.released) sfx('release');
+  if (g.released && g.nextPing > pg.nextPing) sfx('ping');
+  if (!pg.next && g.next) sfx('warn');
+  else if (pg.next && pg.zone.r !== g.zone.r) sfx('shrink');
+  for (const k of g.catches.slice(pg.catches.length)) { if (k.by === me.name) sfx('gotone'); else if (k.name !== me.name) sfx('snuff'); }
+  if (a.sos && !b.sos) sfx('resume');
+}
+// the last five seconds of the head start count down out loud
+let lastTick = null;
+function countdown(left) { const s = Math.ceil(left / 1000); if (s !== lastTick) { if (s >= 1 && s <= 5 && lastTick !== null) sfx('tick'); if (s <= 0 && lastTick > 0) sfx('go'); lastTick = s; } }
+
 let alarm = null;
 function startAlarm(name) {
   if (alarm) return;
@@ -140,8 +265,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ================= brand ================= */
 // The WISP mark and the night map live in wisp-map.js, shared with the TV screen.
-const { WORDMARK, CREDITS, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
-const BRAND = (h = 91) => `<div class="lockup">${WORDMARK(h)}<p class="tag">Stay Unseen.</p></div>`;
+const { WORDMARK, CREDITS, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
+const BRAND = (h = 92) => `<div class="lockup">${WORDMARK(h)}<p class="tag">stay unseen</p></div>`;
 
 /* ================= maps (wisp-map.js) ================= */
 // HTML markers, keyed; only touched when something changes
@@ -154,8 +279,9 @@ function mark(map, key, ll, html, keep) {
 }
 function sweep(map, keep) { for (const [k, m] of map._marks) if (!keep.has(k)) { m.mk.remove(); map._marks.delete(k); } }
 function fitZone(map, z, pad = 30) { if (!z) return; const a = offset(z, -z.r, -z.r), b = offset(z, z.r, z.r); map.fitBounds([[a.lng, a.lat], [b.lng, b.lat]], { padding: pad, duration: 600 }); }
-const START_MARK = '<div class="lb" style="color:#E3F5FF">Start</div><div class="startpin">★</div>';
-const lb = (t, color) => `<div class="lb" style="color:${color}">${esc(t)}</div>`;
+const START_MARK = '<div class="lb t-wander">Start</div><div class="startpin">★</div>';
+// Map label; tone is a colour role: wisp, wander, dim, danger or safe.
+const lb = (t, tone) => `<div class="lb t-${tone}">${esc(t)}</div>`;
 
 /* ================= render ================= */
 function render() {
@@ -182,52 +308,63 @@ function teardown() { maps.forEach(m => { try { m.remove(); } catch (e) {} }); m
 setInterval(() => { if (screen === 'play') updateGame(); }, 250);
 
 /* ---------------- home ---------------- */
+// Field errors sit under the field they belong to (dashed red box), and clear as soon as you type.
+function fieldErr(id, text) { const e = $('#' + id + 'err'); if (!e) return false; if (text && e.hidden) sfx('error'); e.textContent = text || ''; e.hidden = !text; return true; }
 function buildHome() {
   app.innerHTML = `<div class="scroll home">
-    ${BRAND()}
+    ${BRAND(138)}
     <p class="lede">Real-world hide and seek after dark. Wisps glow on each other's maps. Wanderers only catch a glimpse of where the wisps were, every few minutes. The zone closes in every time a light goes out.</p>
-    <label class="small" for="nm">Your name</label>
+    <label class="flabel" for="nm">Your name</label>
     <input id="nm" maxlength="20" autocomplete="nickname" value="${esc(prefs.name)}" placeholder="What should others call you?">
-    <div class="card"><h3 style="margin-top:0">Join a room</h3>
-      <div class="row"><input id="jc" class="grow" maxlength="4" autocapitalize="characters" placeholder="Room code" value="${esc(joinParam)}" style="text-transform:uppercase;letter-spacing:.15em;font-weight:700"><button class="btn go" id="join" style="width:auto">Join</button></div>
-    </div>
-    <button id="create" style="width:100%">Create a new room</button>
-    <p class="small" style="margin-top:14px">You'll be asked for location. Keep this page open and the screen on during a game: browsers stop sharing location when the page is in the background.</p>
-    <p class="small" id="conn"></p>
+    <p class="ferr" id="nmerr" role="alert" hidden></p>
+    <section class="card joincard" aria-labelledby="jt"><h2 class="ctitle" id="jt">Join a room</h2>
+      <div class="joinrow"><input id="jc" class="codein" maxlength="4" autocapitalize="characters" placeholder="Room code" aria-label="Room code" value="${esc(joinParam)}"><button class="fill upper" id="join">Join</button></div>
+      <p class="ferr" id="jcerr" role="alert" hidden></p>
+    </section>
+    <div class="or" aria-hidden="true">or</div>
+    <button id="create" class="full">Create a new room</button>
+    <p class="hint">You'll be asked for location. Keep this page open and the screen on during a game: browsers stop sharing location when the page is in the background.</p>
+    <p class="hint" id="conn"></p>
     ${CREDITS}
   </div>`;
-  const nameOk = () => { prefs.name = $('#nm').value.trim().slice(0, 20); savePrefs(); if (!prefs.name) { toast('Enter your name first'); $('#nm').focus(); return false; } return true; };
-  $('#join').onclick = () => { if (!nameOk()) return; const c = $('#jc').value.toUpperCase().trim(); if (c.length !== 4) return toast('Room codes have 4 characters'); room = c; LS.set('room', c); connect(); startGeo(); };
-  $('#create').onclick = () => { if (!nameOk()) return; room = null; creating = true; connect(); startGeo(); };
+  const nameOk = () => { prefs.name = $('#nm').value.trim().slice(0, 20); savePrefs(); if (!prefs.name) { fieldErr('nm', 'Cannot leave name empty.'); $('#nm').focus(); return false; } return true; };
+  $('#nm').oninput = () => fieldErr('nm', '');
+  $('#jc').oninput = () => fieldErr('jc', '');
+  $('#join').onclick = () => { const okName = nameOk(), c = $('#jc').value.toUpperCase().trim(); if (c.length !== 4) { fieldErr('jc', BAD_CODE); if (okName) $('#jc').focus(); return; } if (!okName) return; room = c; LS.set('room', c); connect(); startGeo(); };
+  $('#create').onclick = () => { fieldErr('jc', ''); if (!nameOk()) return; room = null; creating = true; connect(); startGeo(); };
   $('#jc').onkeydown = e => { if (e.key === 'Enter') $('#join').click(); };
+  introWisp($('.home'), () => sfx('light'));
 }
+const BAD_CODE = 'Invalid Room Code. Enter correct code.';
 
 /* ---------------- lobby ---------------- */
 let lob = null;
 function buildLobby() {
   startGeo();
   lob = { mode: null, nogoR: 40, fitted: false, setKey: '' };
-  app.innerHTML = `<div class="scroll">
-    <div class="row between"><div><div class="small">Room code</div><div class="code">${esc(S.code)}</div></div>
-      <div class="row"><button id="share">Invite</button><button id="leave" class="ghost">Leave</button></div></div>
-    <button id="tvb" class="tvb" hidden>Big screen: show this game on a TV or laptop</button>
-    <h3>Players <span class="small" id="pcount"></span></h3>
+  app.innerHTML = `<div class="scroll lobby">
+    <header class="lhead">${WORDMARK(52)}<button id="leave"><i class="ico leave" aria-hidden="true"></i>Leave Room</button></header>
+    <div class="lrow"><div class="rc"><span id="rcl">Room Code</span><span class="codebox" role="img" aria-labelledby="rcl" aria-label="${esc(S.code.split('').join(' '))}">${S.code.split('').map(c => `<b>${esc(c)}</b>`).join('')}</span></div>
+      <button id="share"><i class="ico invite" aria-hidden="true"></i>Invite</button></div>
+    <button id="tvb" class="full" hidden>Show the game on a TV or laptop</button>
+    <h2 class="sec">Players <span id="pcount"></span></h2>
     <div class="pls" id="pls"></div>
-    <p class="small" id="locst" style="margin-top:8px"></p>
-    <h3>Play area</h3>
+    <p class="help" id="locst" hidden></p>
+    <h2 class="sec">Play area</h2>
     <div class="minimap" id="mm"></div>
-    <div id="areactl" class="set" style="margin-top:8px"></div>
-    <h3>Game settings</h3>
+    <div id="areactl"></div>
+    <h2 class="sec">Game settings</h2>
     <div id="gs" class="card set"></div>
-    <h3>Your safety</h3>
-    <div class="card set">
-      <p class="small">If you press SOS, you can text these people a live-location link in one tap. They're stored on this phone only.</p>
-      ${prefs.contacts.map((c, i) => `<div class="row"><input id="cn${i}" class="grow" placeholder="Contact ${i + 1} name" value="${esc(c.name)}" style="flex:1 1 40%"><input id="cp${i}" class="grow" type="tel" placeholder="Phone number" value="${esc(c.phone)}" style="flex:1 1 50%"></div>`).join('')}
-      <div class="r"><span>When I press SOS</span><span class="seg"><button id="mL">Loud</button><button id="mS">Silent</button></span></div>
-      <p class="small" id="modehelp"></p>
-      <button id="alerts">Allow SOS alerts and sound</button>
+    <h2 class="sec">Your safety</h2>
+    <div class="card set safety">
+      <p class="help c">If you press SOS, you can text these people a live-location link in one tap. They're stored on this phone only.</p>
+      <div class="grid2">${prefs.contacts.map((c, i) => `<input id="cn${i}" placeholder="Contact ${i + 1} Name" aria-label="Contact ${i + 1} name" value="${esc(c.name)}"><input id="cp${i}" type="tel" placeholder="Phone Number" aria-label="Contact ${i + 1} phone number" value="${esc(c.phone)}">`).join('')}</div>
+      <div class="r"><span>When SOS is pressed</span><span class="seg"><button id="mL">Loud</button><button id="mS">Silent</button></span></div>
+      <p class="help" id="modehelp" hidden></p>
+      <div class="r"><span>Game sounds</span><span class="seg"><button id="sfxOff">Off</button><button id="sfxOn">On</button></span></div>
+      <button id="alerts" class="full">Allow SOS Alerts and Signals</button>
     </div>
-    <div id="starter" style="margin:18px 0 8px"></div>
+    <div id="starter" class="starter"></div>
   </div>`;
   $('#leave').onclick = () => { send({ t: 'leave' }); leaveRoom(); };
   $('#tvb').onclick = () => { if (!send({ t: 'tvKey' })) toast('Not connected to the game server'); };
@@ -237,8 +374,13 @@ function buildLobby() {
     try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch (e) { toast(url, 8000); }
   };
   prefs.contacts.forEach((c, i) => { $('#cn' + i).oninput = e => { c.name = e.target.value; savePrefs(); }; $('#cp' + i).oninput = e => { c.phone = e.target.value; savePrefs(); }; });
+  // Loud is what people expect, so only Silent needs explaining
   const mode = () => { $('#mL').setAttribute('aria-pressed', prefs.sosMode === 'loud'); $('#mS').setAttribute('aria-pressed', prefs.sosMode === 'silent');
-    $('#modehelp').textContent = prefs.sosMode === 'silent' ? 'Silent: your phone stays quiet and shows almost nothing. Everyone else still gets the full alarm and your live location.' : 'Loud: your phone shows the alert and the buttons to call for help.'; };
+    const h = $('#modehelp'); h.hidden = prefs.sosMode !== 'silent'; h.textContent = 'Silent: your phone stays quiet and shows almost nothing. Everyone else still gets the full alarm and your live location.'; };
+  const snd = () => { $('#sfxOn').setAttribute('aria-pressed', prefs.sfx !== false); $('#sfxOff').setAttribute('aria-pressed', prefs.sfx === false); };
+  $('#sfxOn').onclick = () => { prefs.sfx = true; savePrefs(); snd(); const c = ac(); if (c) c.resume().then(() => sfx('join')).catch(() => {}); };
+  $('#sfxOff').onclick = () => { prefs.sfx = false; savePrefs(); snd(); };
+  snd();
   $('#mL').onclick = () => { prefs.sosMode = 'loud'; savePrefs(); mode(); };
   $('#mS').onclick = () => { prefs.sosMode = 'silent'; savePrefs(); mode(); };
   mode();
@@ -246,10 +388,12 @@ function buildLobby() {
     const c = ac(); if (c) c.resume().catch(() => {});
     if ('Notification' in window && Notification.permission === 'default') { try { await Notification.requestPermission(); } catch (e) {} }
     try { const st = await gUM({ audio: true, video: true }); st.getTracks().forEach(t => t.stop()); } catch (e) {}
-    toast('Alerts, sound, camera and microphone are ready'); $('#alerts').textContent = 'Alerts ready';
+    toast('Alerts, sound, camera and microphone are ready'); $('#alerts').textContent = 'SOS Alerts and Signals Ready';
   };
   const c0 = (S.settings.area) || myLoc || { lat: 20, lng: 0 };
   const map = makeMap($('#mm'), c0, S.settings.area || myLoc ? 15 : 1.5); maps.push(map); lob.map = map;
+  // the lobby map is small: fold the map credit into its ⓘ button (tap it to read)
+  map.on('load', () => { const at = $('#mm .maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show'); });
   map.on('click', e => {
     if (!S || !isHost()) return;
     const ll = { lat: e.lngLat.lat, lng: e.lngLat.lng };
@@ -259,45 +403,54 @@ function buildLobby() {
   });
 }
 const isHost = () => S && S.you && S.you.host;
+// Sliders show the chosen part of the track in cyan: --fill is how far along the thumb is.
+function fillRanges() { document.querySelectorAll('input[type=range]').forEach(r => r.style.setProperty('--fill', ((r.value - r.min) / (r.max - r.min) * 100).toFixed(1) + '%')); }
 function leaveRoom() { room = null; LS.del('room'); S = null; disconnect(); render(); }
 function updateLobby() {
   if (!lob || !S) return;
   const s = S.settings, host = isHost();
   $('#tvb').hidden = !host;
   $('#pcount').textContent = `${S.players.length} of ${S.rules.maxPlayers}`;
-  $('#pls').innerHTML = S.players.map(p => `<div class="pl${p.id === S.you.id ? ' me' : ''}"><i class="${p.online ? 'on' : ''}"></i><span>${esc(p.name)}${p.host ? ' · host' : ''}${p.hasLoc ? '' : ' <span class="small">(no location)</span>'}</span></div>`).join('');
-  $('#locst').textContent = myLoc ? `Your location is on (±${myLoc.acc} m).` : geoErr || 'Waiting for your location…';
+  // the host wears the crown; a square for everyone else. Greyed out: offline or no location yet.
+  $('#pls').innerHTML = S.players.map(p => `<div class="pl${p.host ? ' host' : ''}${p.online && p.hasLoc ? '' : ' away'}" title="${esc(p.name)}${p.host ? ', host' : ''}${p.online ? '' : ', offline'}${p.hasLoc ? '' : ', no location yet'}">${p.host ? '<i class="crown" aria-label="Host"></i>' : '<i class="dot" aria-hidden="true"></i>'}<span>${esc(p.name)}</span></div>`).join('');
+  // only speak up about location when something needs doing
+  const noLoc = S.players.filter(p => !p.hasLoc).length, ls = $('#locst');
+  ls.textContent = !myLoc ? (geoErr || 'Waiting for your location…') : noLoc ? 'Greyed-out players are offline or have no location yet.' : '';
+  ls.hidden = !ls.textContent;
   // play area controls
   const key = JSON.stringify([s, host, lob.mode, lob.nogoR, !!myLoc]);
   if (key !== lob.setKey) {
     lob.setKey = key;
     const a = s.area;
     $('#areactl').innerHTML = host ? `
-      <div class="row"><button id="useme" ${myLoc ? '' : 'disabled'}>Start from my location</button><button id="tapc" aria-pressed="${lob.mode === 'centre'}">${lob.mode === 'centre' ? 'Tap the map…' : 'Move start point'}</button></div>
-      <p class="small">★ The start point is the centre of the play area. Everyone meets there: wisps drift away from it, and wanderers wait there during the head start.</p>
-      ${a ? `<label class="small" for="rad">Play area: ${Math.round(a.r * 2)} m across</label><input id="rad" type="range" min="100" max="1500" step="25" value="${a.r}">` : '<p class="small">Set the start point first. It’s set to your location once your phone finds it.</p>'}
-      <div class="row"><button id="addng" aria-pressed="${lob.mode === 'nogo'}">${lob.mode === 'nogo' ? 'Tap the map…' : 'Add a no-go area'}</button><label class="small" for="ngr">size ${lob.nogoR * 2} m</label><input id="ngr" class="grow" type="range" min="10" max="150" step="5" value="${lob.nogoR}" style="width:auto"></div>
-      ${s.nogo.length ? `<div class="row">${s.nogo.map((n, i) => `<button class="ghost" data-ng="${esc(n.id)}">Remove no-go ${i + 1}</button>`).join('')}</div>` : '<p class="small">Mark roads, water, private land or anywhere unsafe as no-go areas.</p>'}`
-      : `<p class="small">${a ? `★ Meet at the start point on the map. Play area ${Math.round(a.r * 2)} m across, ${s.nogo.length} no-go area${s.nogo.length === 1 ? '' : 's'}. The host sets this.` : 'Waiting for the host to set the start point.'}</p>`;
+      <div class="two"><button id="useme" ${myLoc ? '' : 'disabled'}>Start from my location</button><button id="tapc" aria-pressed="${lob.mode === 'centre'}">${lob.mode === 'centre' ? 'Tap the map…' : 'Move Start Point'}</button></div>
+      <p class="help c">The start point is the centre of the play area. Everyone meets there: wisps drift away from it, and wanderers wait there during the head start.</p>
+      ${a ? `<label class="help" for="rad">Play area: ${Math.round(a.r * 2)} m across</label><input id="rad" type="range" min="100" max="1500" step="25" value="${a.r}">` : '<p class="help c">Set the start point first. It’s set to your location once your phone finds it.</p>'}
+      <div class="two ng"><button id="addng" aria-pressed="${lob.mode === 'nogo'}">${lob.mode === 'nogo' ? 'Tap the map…' : 'Add a no-go area'}</button><div class="sz"><label class="help" for="ngr">size: ${lob.nogoR * 2}m</label><input id="ngr" type="range" min="10" max="150" step="5" value="${lob.nogoR}"></div></div>
+      ${s.nogo.length ? `<div class="nglist">${s.nogo.map((n, i) => `<button class="ghost" data-ng="${esc(n.id)}">Remove no-go ${i + 1}</button>`).join('')}</div>` : '<p class="help c">Mark roads, water, private land or anywhere unsafe as no-go areas.</p>'}`
+      : `<p class="help c">${a ? `Meet at the start point on the map. Play area ${Math.round(a.r * 2)} m across, ${s.nogo.length} no-go area${s.nogo.length === 1 ? '' : 's'}. The host sets this.` : 'Waiting for the host to set the start point.'}</p>`;
+    fillRanges();
     if (host) {
       const um = $('#useme'); if (um) um.onclick = () => { send({ t: 'settings', patch: { area: { lat: myLoc.lat, lng: myLoc.lng, r: s.area ? s.area.r : (s.night ? 300 : 450) } } }); lob.fitted = false; };
       $('#tapc').onclick = () => { lob.mode = lob.mode === 'centre' ? null : 'centre'; lob.setKey = ''; updateLobby(); };
       $('#addng').onclick = () => { lob.mode = lob.mode === 'nogo' ? null : 'nogo'; lob.setKey = ''; updateLobby(); };
+      $('#ngr').oninput = e => { fillRanges(); $('label[for=ngr]').textContent = `size: ${e.target.value * 2}m`; };
       $('#ngr').onchange = e => { lob.nogoR = +e.target.value; lob.setKey = ''; updateLobby(); };
-      const rad = $('#rad'); if (rad) rad.onchange = e => { send({ t: 'settings', patch: { area: { ...s.area, r: +e.target.value } } }); lob.fitted = false; };
+      const rad = $('#rad'); if (rad) rad.oninput = e => { fillRanges(); $('label[for=rad]').textContent = `Play area: ${Math.round(e.target.value * 2)} m across`; };
+      if (rad) rad.onchange = e => { send({ t: 'settings', patch: { area: { ...s.area, r: +e.target.value } } }); lob.fitted = false; };
       document.querySelectorAll('[data-ng]').forEach(b => b.onclick = () => send({ t: 'settings', patch: { nogoRemove: b.dataset.ng } }));
     }
     // game settings
     const maxSk = Math.max(1, Math.min(3, S.players.length - 2));
     $('#gs').innerHTML = host ? `
       <div class="r"><span>Wanderers</span><span class="step"><button id="skm" aria-label="Fewer wanderers">−</button><b>${s.seekers}</b><button id="skp" aria-label="More wanderers" ${s.seekers >= maxSk ? 'disabled' : ''}>+</button></span></div>
-      <div class="r"><span>Wanderer draw</span><span class="seg"><button id="fr" aria-pressed="${s.fair}">Fair rotation</button><button id="pr" aria-pressed="${!s.fair}">Pure random</button></span></div>
-      <div class="r"><span>Night mode</span><span class="seg"><button id="nOff" aria-pressed="${!s.night}">Off</button><button id="nOn" aria-pressed="${s.night}">On</button></span></div>
-      <div class="r"><span>Game length</span><span class="step"><button id="lm" aria-label="Shorter">−</button><b>${s.lenMin}</b><button id="lp" aria-label="Longer">+</button></span></div>
+      <div class="r"><span>Wanderer draw</span><span class="seg"><button id="fr" aria-pressed="${s.fair}">Fair Rotation</button><button id="pr" aria-pressed="${!s.fair}">Pure Random</button></span></div>
+      <div class="r"><span>Night Mode</span><span class="seg"><button id="nOff" aria-pressed="${!s.night}">Off</button><button id="nOn" aria-pressed="${s.night}">On</button></span></div>
+      <div class="r"><span>Game Length</span><span class="step"><button id="lm" aria-label="Shorter">−</button><b>${s.lenMin}</b><button id="lp" aria-label="Longer">+</button></span></div>
       <div class="r"><span>Ping every (min)</span><span class="step"><button id="pm" aria-label="More often">−</button><b>${s.pingMin}</b><button id="pp" aria-label="Less often">+</button></span></div>
-      <div class="r"><label for="em">Emergency number</label><input id="em" type="tel" value="${esc(s.emergency)}" style="width:110px"></div>
-      ${s.night ? '<p class="small note">Night mode: wisps are paired up and should stay together. Pick a well-lit area.</p>' : ''}`
-      : `<p class="small">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
+      <div class="r"><label for="em">Emergency Number</label><input id="em" class="w-num" type="tel" value="${esc(s.emergency)}"></div>
+      ${s.night ? '<p class="help note">Night mode: wisps are paired up and should stay together. Pick a well-lit area.</p>' : ''}`
+      : `<p class="help">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
     if (host) {
       const P = patch => send({ t: 'settings', patch });
       $('#skm').onclick = () => P({ seekers: s.seekers - 1 }); $('#skp').onclick = () => P({ seekers: s.seekers + 1 });
@@ -309,8 +462,8 @@ function updateLobby() {
     }
     // start
     const n = S.players.length, why = n < 3 ? 'Need at least 3 players.' : n < s.seekers + 2 ? 'Need at least 2 wisps.' : !s.area ? 'Set the start point first.' : '';
-    $('#starter').innerHTML = host ? `<button class="go" id="start" ${why ? 'disabled' : ''}>Start and draw wanderers</button><p class="small" style="margin-top:6px">${why || 'Wanderers are drawn at random by the server.'}</p>`
-      : '<p class="small">Waiting for the host to start. Wanderers are drawn at random when the game starts.</p>';
+    $('#starter').innerHTML = host ? `<button class="full upper" id="start" ${why ? 'disabled' : ''}>Start and draw wanderers</button>${why ? `<p class="help c">${why}</p>` : ''}`
+      : '<p class="help c">Waiting for the host to start. Wanderers are drawn at random when the game starts.</p>';
     const st = $('#start'); if (st) st.onclick = () => send({ t: 'start' });
   }
   // map overlays
@@ -318,7 +471,7 @@ function updateLobby() {
   drawZones(map, s.area, null, s.nogo);
   const keep = new Set();
   if (s.area) mark(map, 'start', s.area, START_MARK, keep);
-  if (myLoc) mark(map, 'me', myLoc, lb('You', '#E3F5FF') + '<div class="dot medot"></div>', keep);
+  if (myLoc) mark(map, 'me', myLoc, lb('You', 'wander') + '<div class="dot medot"></div>', keep);
   sweep(map, keep);
   if (!lob.fitted && map.loaded && s.area) { lob.fitted = true; fitZone(map, s.area, 20); }
   else if (!lob.fitted && !s.area && myLoc) { lob.fitted = true; map.jumpTo({ center: [myLoc.lng, myLoc.lat], zoom: 15 }); }
@@ -328,8 +481,9 @@ function updateLobby() {
 function showDraw(names) {
   const all = S ? S.players.map(p => p.name) : names;
   // The game starts with the lights going out: the wordmark's flame snuffs while the wanderers are drawn.
-  modal(`${WORDMARK(91, 'out')}<div class="small">Lights out. Drawing wanderers…</div><div class="drawn" id="drawn"></div><div id="dres"></div>`);
+  modal(`${WORDMARK(92, 'out')}<div class="small">Lights out. Drawing wanderers…</div><div class="drawn" id="drawn"></div><div id="dres"></div>`);
   let k = 0; const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+  sfx('roll');
   const iv = setInterval(() => {
     const el = $('#drawn'); if (!el) return clearInterval(iv);
     if (k++ < (reduce ? 0 : 16)) { el.textContent = all[Math.floor(Math.random() * all.length)]; return; }
@@ -340,7 +494,7 @@ function showDraw(names) {
       <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. The wisps have a 5 minute head start, and your first glimpse of where they are comes after that.' : `Leave the start point ★. You have 5 minutes to vanish.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Wanderers can't see you, and you can't see them.`}</p>
       <button class="go" id="dgo">${role === 'seeker' ? 'Ready' : 'Drift away'}</button>`;
     $('#dgo').onclick = closeModal;
-    vibrate(200);
+    vibrate(200); sfx(role === 'seeker' ? 'wander' : 'wisp');
   }, 110);
 }
 
@@ -381,6 +535,7 @@ function updateGame() {
   $('#clock').textContent = g.paused && loud ? 'Paused' : fmt(g.len - c) + ' left';
   const chips = [`Wisps ${g.left}/${g.total}`];
   if (S.settings.night) chips.push('Night mode');
+  if (!g.paused) countdown(g.headEnd - c);
   chips.push(c < g.headEnd ? `Head start ${fmt(g.headEnd - c)}` : `Next ping ${fmt(g.nextPing - c)}`);
   chips.push(`Zone ${Math.round(g.zone.r * 2)} m`);
   let ch = chips.map(x => `<span class="chip">${x}</span>`).join('');
@@ -423,17 +578,17 @@ function updateGame() {
   if (g.start && c < g.headEnd) mark(map, 'start', g.start, START_MARK, keep);
   for (const p of S.positions || []) {
     if (p.id === you.id) continue;
-    if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? '#8A9BB8' : '#9DEBFA') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
-    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : ''), '#E3F5FF') + '<div class="tri"></div>', keep);
+    if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? 'dim' : 'wisp') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
+    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : ''), 'wander') + '<div class="tri"></div>', keep);
   }
   for (const p of S.pings || []) {
     const age = Math.floor((c - p.c) / 60000);
-    mark(map, 'p' + p.id, p, lb(`${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : age < 1 ? 'now' : age + 'm ago'}`, p.pen || p.dark ? '#FF626B' : '#9DEBFA') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}${age < 1 ? ' new' : ''}" style="opacity:${Math.max(0.4, 1 - age * 0.12).toFixed(2)}"></div>`, keep);
+    mark(map, 'p' + p.id, p, lb(`${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : age < 1 ? 'now' : age + 'm ago'}`, p.pen || p.dark ? 'danger' : 'wisp') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}${age < 1 ? ' new' : ''}" style="opacity:${Math.max(0.4, 1 - age * 0.12).toFixed(2)}"></div>`, keep);
   }
-  if (myLoc) mark(map, 'me', myLoc, lb('You', '#E3F5FF') + '<div class="dot medot"></div>', keep);
+  if (myLoc) mark(map, 'me', myLoc, lb('You', 'wander') + '<div class="dot medot"></div>', keep);
   if (sos && sos.state === 'active') {
-    if (sos.loc && sos.pid !== you.id) mark(map, 'sos', sos.loc, lb('SOS · ' + sos.name, '#FF626B') + '<div class="sosd"></div>', keep);
-    (sos.responders || []).forEach((p, i) => mark(map, 'r' + i, p, lb(p.name, '#5FE38A') + '<div class="resp"></div>', keep));
+    if (sos.loc && sos.pid !== you.id) mark(map, 'sos', sos.loc, lb('SOS · ' + sos.name, 'danger') + '<div class="sosd"></div>', keep);
+    (sos.responders || []).forEach((p, i) => mark(map, 'r' + i, p, lb(p.name, 'safe') + '<div class="resp"></div>', keep));
   }
   sweep(map, keep);
   setData(map, 'link', loud && sos.state === 'active' && sos.loc && myLoc && sos.pid !== you.id ? fc([line([[myLoc.lng, myLoc.lat], [sos.loc.lng, sos.loc.lat]])]) : EMPTY);
@@ -456,20 +611,20 @@ function confirmQuit() {
     : you.role === 'hider' && S.game.left <= 1 ? 'You’re the last wisp still glowing, so the game ends.' : 'The game carries on without you.';
   modal(`<h2>Quit this game?</h2><p class="dim">You’ll watch as a spectator for the rest of this round, and you can play the rematch. ${last}</p>
     <p class="small">SOS still works after you quit.</p>
-    <div class="row"><button class="go danger" id="qyes" style="width:auto">Quit</button><button class="ghost" id="qno">Keep playing</button></div>`);
+    <div class="row"><button class="go danger fit" id="qyes">Quit</button><button class="ghost" id="qno">Keep playing</button></div>`);
   $('#qyes').onclick = () => { if (pov) stopPov(); send({ t: 'quit' }); closeModal(); };
   $('#qno').onclick = closeModal;
 }
 // Host only: a shareable link for a TV or laptop, plus a password that is never put in the link.
 function showTvLink(key) {
   const url = location.origin + '/tv?room=' + S.code;
-  modal(`<h2>Big screen</h2>
-    <p class="small" style="max-width:340px">Open this link on a TV or laptop and type the password. It shows the zone, the clock, every catch and everyone moving live, for an audience. Keep it out of the players’ sight.</p>
+  modal(`<h2>On a TV or laptop</h2>
+    <p class="small dialog-w">Open this link on a TV or laptop and type the password. It shows the zone, the clock, every catch and everyone moving live, for an audience. Keep it out of the players’ sight.</p>
     <div class="tvlink"><span>${esc(url.replace(/^https?:\/\//, ''))}</span></div>
     <div class="small">Password</div><div class="bigcode" id="tvpw">${esc(key)}</div>
-    <div class="row" style="width:min(86vw,360px)"><button class="go" id="tvshare" style="flex:1">Share link</button></div>
-    <button class="ghost" id="tvnew" style="width:min(86vw,360px)">New password (unlinks screens)</button>
-    <button class="ghost" id="mclose" style="width:min(86vw,360px)">Done</button>`);
+    <div class="row dialog-w"><button class="go grow" id="tvshare">Share link</button></div>
+    <button class="ghost dialog-w" id="tvnew">New password (unlinks screens)</button>
+    <button class="ghost dialog-w" id="mclose">Done</button>`);
   $('#mclose').onclick = closeModal;
   $('#tvnew').onclick = () => send({ t: 'tvKey', renew: true });
   $('#tvshare').onclick = async () => {
@@ -482,14 +637,14 @@ function showMyQr() {
   const qr = qrcode(0, 'M'); qr.addData(`HS:${S.code}:${code}`); qr.make();
   modal(`<h2>Show this to the wanderer</h2><div class="qr">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}</div>
     <div class="small">If their camera can't read it, they can type:</div><div class="bigcode">${esc(code)}</div>
-    <button class="go" id="mclose" style="max-width:320px">Hide it again</button>`);
+    <button class="go dialog-w" id="mclose">Hide it again</button>`);
   $('#mclose').onclick = closeModal;
 }
 async function openScanner() {
   if (pov) stopPov();
   const m = modal(`<h2>Scan the wisp’s code</h2><div class="scanner"><video id="sv" playsinline muted></video></div>
     <p class="small" id="sh">Point your camera at the QR code on their screen.</p>
-    <div class="row" style="width:min(86vw,360px)"><input id="sc" class="grow" inputmode="numeric" maxlength="4" placeholder="Or type the 4 digits"><button class="coral" id="scgo">Catch</button></div>
+    <div class="row dialog-w"><input id="sc" class="grow" inputmode="numeric" maxlength="4" placeholder="Or type the 4 digits"><button class="coral" id="scgo">Catch</button></div>
     <button class="ghost" id="mclose">Cancel</button>`);
   $('#mclose').onclick = closeModal;
   $('#scgo').onclick = () => { const v = $('#sc').value.trim(); if (/^\d{4}$/.test(v)) send({ t: 'catch', code: v }); else toast('Type the 4-digit code'); };
@@ -520,7 +675,7 @@ function bindTalk(btn) {
   const down = async e => {
     e.preventDefault(); if (ptt || btn.disabled) return;
     const me = ptt = { cancel: false };
-    btn.setAttribute('aria-pressed', 'true'); btn.textContent = 'Talking… release';
+    btn.setAttribute('aria-pressed', 'true'); btn.textContent = 'Talking… release'; sfx('keyup');
     try {
       const st = await gUM({ audio: true });
       if (me.cancel) { st.getTracks().forEach(t => t.stop()); ptt = null; return; }
@@ -531,7 +686,7 @@ function bindTalk(btn) {
     } catch (err) { toast('Microphone not available'); reset(); }
   };
   const reset = () => { ptt = null; btn.setAttribute('aria-pressed', 'false'); btn.textContent = 'Hold to talk'; };
-  const up = () => { const p = ptt; if (!p) return; p.cancel = true; clearTimeout(p.timer); if (p.mr && p.mr.state !== 'inactive') p.mr.stop(); reset(); };
+  const up = () => { const p = ptt; if (!p) return; sfx('roger'); p.cancel = true; clearTimeout(p.timer); if (p.mr && p.mr.state !== 'inactive') p.mr.stop(); reset(); };
   btn.addEventListener('pointerdown', down); btn.addEventListener('pointerup', up); btn.addEventListener('pointerleave', up); btn.addEventListener('pointercancel', up);
   btn.addEventListener('contextmenu', e => e.preventDefault());
 }
@@ -700,8 +855,8 @@ function buildEnd() {
     <h3>Highlight reel</h3><div id="reel"><p class="small">Collecting everyone’s clips…</p></div>
     <h3>Caught, in order</h3>
     <div class="caughts">${g.catches.map((x, i) => `<div><b>${i + 1}</b><span>${esc(x.name)}</span><span class="small">by ${esc(x.by)}</span></div>`).join('') || '<p class="small">Nobody</p>'}</div>
-    <div id="again" style="margin:20px 0 8px"></div>
-    <button class="ghost" id="leave2" style="width:100%">Leave room</button>
+    <div id="again" class="mt-3"></div>
+    <button class="ghost full" id="leave2">Leave room</button>
   </div>`;
   $('#leave2').onclick = () => { send({ t: 'leave' }); leaveRoom(); };
   loadReel(); setTimeout(loadReel, 6000); setTimeout(loadReel, 15000);
@@ -725,7 +880,7 @@ async function loadReel() {
   // Overlapping clips play side by side; everything else plays one after another in timeline order.
   const groups = []; for (const c of clips) { const g = groups[groups.length - 1]; if (g && c.t0 < g.end && g.clips.length < 3) { g.clips.push(c); g.end = Math.max(g.end, c.t1); } else groups.push({ clips: [c], end: c.t1 }); }
   el.innerHTML = `${lanes}<p class="small">${clips.length} clip${clips.length > 1 ? 's' : ''} from ${Object.keys(by).length} player${Object.keys(by).length > 1 ? 's' : ''}. Overlapping moments play side by side.</p>
-    <div class="reel" id="stage"></div><p class="small" id="cap"></p><div class="row"><button class="go" id="play" style="width:auto">Play the reel</button><button class="ghost" id="rl">Refresh</button></div>`;
+    <div class="reel" id="stage"></div><p class="small" id="cap"></p><div class="row"><button class="go fit" id="play">Play the reel</button><button class="ghost" id="rl">Refresh</button></div>`;
   $('#rl').onclick = () => { endState.reelKey = ''; loadReel(); };
   $('#play').onclick = () => playReel(groups, T0);
 }
@@ -762,6 +917,7 @@ if (!onPhone() && !/[?&]desktop=1\b/.test(location.search)) {
     <p class="dim">Wisp is real-world hide and seek. It needs your phone’s GPS, camera and walkie-talkie, so it only runs on mobile.</p>
     <p class="small">Scan the code with your phone’s camera, or open <b>${esc(location.host)}</b> in its browser.</p></div>
     <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div></div>${CREDITS}</div></div>`;
+  introWisp($('.dwrap'));
   return;
 }
 connect();

@@ -1,0 +1,159 @@
+/* WISP design tokens — shared by the phone app (style.css) and the big screen (tv.css).
+   Rules (DESIGN.md has the full set; tools/check-design.py enforces them):
+   - Components use only these tokens, never raw colours or sizes.
+   - Every number is even. Font sizes are multiples of 8. Nothing is single-digit,
+     except the pixel unit: --px (2px) and --px2 (4px), used only for borders, notches, bevels and shadows.
+   - The TV (tv.css) swaps the type and space values for bigger ones at its breakpoints;
+     the token names and roles stay the same. */
+
+@font-face{font-family:"WISP Display";src:url(/fonts/display.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"WISP Body";src:url(/fonts/body.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"WISP Symbols";src:url(/fonts/pixelify.woff2) format("woff2");font-display:swap;unicode-range:U+00B7,U+2014,U+2026,U+2190-2193,U+2122}
+
+:root{
+  color-scheme:dark;
+
+  /* ---- pixel unit (the only single-digit values) ---- */
+  --px:2px;--px2:4px;
+
+  /* ---- palette: raw colours, used only by the roles below ---- */
+  --p-void:#090F1C;--p-midnight:#111D32;--p-deep:#172B42;--p-sky:#14243D;
+  --p-line:#22364F;--p-line-strong:#2F4866;
+  --p-moon:#E3F5FF;--p-mist:#C9DDEB;--p-phantom:#8A9BB8;--p-shade:#5E7090;
+  --p-cyan:#9DEBFA;--p-mint:#A8F5D2;--p-teal-dark:#0B4250;
+  --p-green:#5FE38A;--p-red:#FF626B;--p-red-light:#FFB3B7;--p-red-ink:#C2121C;--p-red-night:#160B14;--p-red-deep:#0C0610;
+  --p-white:#FFFFFF;--p-black:#000000;
+  --p-ink:#0D1520;--p-steel:#406596;--p-slate:#7590B2;--p-haze:#7A8DA5;--p-dusk:#456389;--p-teal:#324B57;
+  --p-rust:#8E4043;--p-blush:#C7A4A7;--p-ember:#1F0D0D;
+
+  /* ---- colour roles ---- */
+  --c-bg:var(--p-ink);
+  --c-surface:var(--p-midnight);
+  --c-raised:var(--p-midnight);
+  --c-scrim:rgba(9,15,28,.92);
+  --c-scrim-light:rgba(9,15,28,.6);
+  --c-border:var(--p-steel);
+  --c-border-strong:var(--p-slate);
+  --c-border-soft:var(--p-line);
+  --c-text:var(--p-white);
+  --c-text-soft:var(--p-mist);
+  --c-text-dim:var(--p-haze);
+  --c-text-faint:var(--p-dusk);
+  --c-select:var(--p-teal);
+  --c-on-accent:var(--p-ink);
+  --c-wisp:var(--p-cyan);
+  --c-wisp-2:var(--p-mint);
+  --c-wisp-soft:rgba(157,235,250,.14);
+  --c-wisp-line:rgba(157,235,250,.4);
+  --c-wisp-shadow:var(--p-teal-dark);
+  --c-wander:var(--p-moon);
+  --c-wander-line:rgba(227,245,255,.4);
+  --c-safe:var(--p-green);
+  --c-safe-soft:rgba(95,227,138,.14);
+  --c-danger:var(--p-red);
+  --c-danger-soft:rgba(255,98,107,.14);
+  --c-danger-line:rgba(255,98,107,.56);
+  --c-danger-text:var(--p-red-light);
+  --c-danger-ink:var(--p-red-ink);
+  --c-danger-bg:var(--p-red-night);
+  --c-danger-deep:var(--p-red-deep);
+  --c-error-bg:var(--p-ember);
+  --c-error-line:var(--p-rust);
+  --c-error-text:var(--p-blush);
+  --c-qr:var(--p-white);
+  --c-media:var(--p-black);
+  --c-shadow:rgba(0,0,0,.44);
+  --c-mist:rgba(168,245,210,.06);
+  --c-sky:var(--p-sky);
+
+  /* ---- type: font sizes are multiples of 8, line heights even ---- */
+  --f-display:"WISP Display","WISP Symbols",ui-monospace,monospace;
+  --f-body:"WISP Body","WISP Symbols",system-ui,sans-serif;
+  --type-giant:   400 96px/96px var(--f-display);   /* TV clock and join code */
+  --type-hero:    400 64px/64px var(--f-display);   /* results: "Wisps win" */
+  --type-title:   400 48px/56px var(--f-display);   /* role badge, room code */
+  --type-heading: 400 32px/40px var(--f-display);   /* screen and dialog headings */
+  --type-tagline: 400 32px/32px var(--f-body);      /* "stay unseen" under the wordmark */
+  --type-subhead: 400 24px/32px var(--f-display);   /* section headings, clock */
+  --type-label:   400 16px/24px var(--f-display);   /* buttons, names, card titles, map labels */
+  --type-caption: 400 16px/24px var(--f-display);   /* notes and hints: sentence case */
+  --type-body-l:  400 24px/24px var(--f-body);      /* labels that lead a row: "Room Code" */
+  --type-body:    400 16px/16px var(--f-body);      /* all reading text, inputs, settings */
+  --track-label:.08em;
+  --track-code:.2em;
+
+  /* ---- space: 12 and up, even ---- */
+  --sp-1:12px;--sp-2:16px;--sp-3:24px;--sp-4:32px;--sp-5:48px;--sp-6:64px;--sp-7:96px;
+
+  /* ---- sizes ---- */
+  --h-xs:24px;--h-sm:32px;--h-md:48px;--h-lg:56px;   /* 32: home and lobby controls; 48 and 56: in-game actions */
+  --icon-xs:12px;--icon-s:16px;--icon-m:24px;--icon-l:32px;--icon-xl:48px;
+  --w-content:560px;--w-dialog:360px;--w-wide:720px;
+  --map-lobby:176px;
+
+  /* ---- shape ---- */
+  --notch:none;                 /* boxes are flat squares; kept as a token so one line can bring corners back */
+  --pixel-circle:polygon(30% 0,70% 0,70% 6%,82% 6%,82% 12%,88% 12%,88% 18%,94% 18%,94% 30%,100% 30%,100% 70%,94% 70%,94% 82%,88% 82%,88% 88%,82% 88%,82% 94%,70% 94%,70% 100%,30% 100%,30% 94%,18% 94%,18% 88%,12% 88%,12% 82%,6% 82%,6% 70%,0 70%,0 30%,6% 30%,6% 18%,12% 18%,12% 12%,18% 12%,18% 6%,30% 6%);
+  --bevel:none;
+  --bevel-pressed:none;
+  --inset:none;
+  --text-shadow:var(--px) var(--px) 0 var(--c-shadow);
+  --glow-wisp:drop-shadow(0 0 var(--sp-1) rgba(157,235,250,.6));
+
+  /* ---- motion: UI moves in steps, like the sprites ---- */
+  --frame:100ms;--dur-fast:120ms;--dur-med:240ms;--dur-slow:480ms;
+  --step-ui:steps(4);--step-sprite:steps(8,jump-none);
+
+  /* ---- layers ---- */
+  --z-map-ui:10;--z-float:20;--z-sos:30;--z-modal:40;--z-toast:60;
+
+  /* ---- backgrounds ---- */
+  --bg-night:radial-gradient(140% 38% at 50% 108%,var(--c-mist) 0%,transparent 70%),radial-gradient(120% 60% at 50% -10%,var(--c-sky) 0%,transparent 60%);
+}
+
+/* ---- shared base ---- */
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg-night),var(--c-bg);color:var(--c-text);font:var(--type-body);font-synthesis:none;-webkit-font-smoothing:none;-webkit-tap-highlight-color:transparent}
+[hidden]{display:none!important}
+.maplibregl-canvas{image-rendering:pixelated}
+
+/* ---- sprites: one row of 8 frames; steps(8,jump-none) from 0 to 100% shows each frame for 1/8 of the time ---- */
+.pxflame{background:url(/sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite;filter:var(--glow-wisp)}
+.pxflame.s2{animation-duration:calc(var(--frame) * 10);animation-delay:calc(var(--frame) * -4)}
+.pxflame.s3{animation-duration:calc(var(--frame) * 6);animation-delay:calc(var(--frame) * -2)}
+@keyframes sheet{to{background-position:100% 0}}
+@keyframes blink2{50%{background-position:100% 0}}
+
+/* ---- wordmark: "wisp" with the flame as the dot of the i. Sprite 146 x 92; flame box at 34,0, 32 x 48 ---- */
+.wordmark{position:relative;display:inline-block;flex:none;height:var(--wm-h,92px);aspect-ratio:146/92;background:url(/sprites/wordmark.png) 0 0/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}
+.wmflame{position:absolute;left:calc(100% * 34 / 146);top:0;width:calc(100% * 32 / 146);height:calc(100% * 48 / 92);background:url(/sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite}
+.wordmark.out .wmflame{background-image:url(/sprites/wisp-snuff.png);animation:sheet calc(var(--frame) * 12) calc(var(--frame) * 4) var(--step-sprite) both}
+.lockup{display:flex;flex-direction:column;align-items:center;gap:var(--sp-1);margin:0 0 var(--sp-3)}
+.lockup .tag{margin:0;font:var(--type-tagline);color:var(--c-wisp)}
+.center .lockup,.lockup.center{align-items:center}
+
+/* ---- entry: a wisp flies in and lights the wordmark (introWisp in wisp-map.js) ---- */
+.wispfly{position:fixed;left:0;top:0;z-index:var(--z-toast);pointer-events:none;transform-origin:50% 100%}
+.wordmark.unlit{filter:brightness(.24) drop-shadow(0 0 0 transparent)}
+.wordmark.unlit .wmflame{visibility:hidden}
+.wordmark.lit{animation:lightup calc(var(--frame) * 10) var(--step-ui) both}
+.wordmark.lit .wmflame{transform-origin:50% 100%;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite,flare calc(var(--frame) * 6) var(--step-ui) both}
+.intro:not(.intro-done) .lockup~*,.intro:not(.intro-done) .lockup .tag{opacity:0}
+.intro-done .lockup~*,.intro-done .lockup .tag{animation:fade var(--dur-slow) var(--step-ui) both}
+.intro-done .lockup~*{animation-delay:var(--dur-med)}
+@keyframes lightup{from{filter:brightness(.24) drop-shadow(0 0 0 transparent)}40%{filter:brightness(1.6) drop-shadow(0 0 var(--sp-2) var(--c-wisp))}to{filter:brightness(1) drop-shadow(var(--px) var(--px) 0 var(--c-shadow))}}
+@keyframes flare{from{transform:scale(1.5);filter:brightness(2)}}
+@keyframes fade{from{opacity:0}}
+
+/* ---- maker credit: "made by K H Arjun" over four boxed links ---- */
+.credits{display:flex;flex-direction:column;align-items:center;gap:var(--sp-3);margin-top:var(--sp-4);text-align:center}
+.credits .by{margin:0;font:var(--type-subhead);color:var(--c-text)}
+.credits div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--px2);width:100%}
+.credits a{display:inline-flex;align-items:center;min-height:var(--h-xs);padding:0 var(--px2);font:var(--type-label);color:var(--c-wisp);text-decoration:none;border:var(--px) solid var(--c-wisp)}
+.credits a:hover,.credits a:focus-visible{background:var(--c-wisp);color:var(--c-on-accent);outline:none}
+
+@media(prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none!important;transition:none!important}
+  .wordmark.out .wmflame{background-position:100% 0}
+}

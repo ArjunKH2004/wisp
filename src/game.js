@@ -239,11 +239,11 @@ export function handle(r, io, R, conn, msg) {
   }
   if (msg.t === 'tv') { // a TV screen linking itself with the code from the host's phone
     if (!r.host) { conn.reply({ t: 'error', closed: true, text: 'There is no open room with that code.' }); return {}; }
-    if (!r.tvKey) { conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under Big screen.' }); return {}; }
+    if (!r.tvKey) { conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under “Show the game on a TV or laptop”.' }); return {}; }
     if (String(msg.key || '') !== r.tvKey) {
       // Six digits, and five wrong tries throw the code away, so it can't be guessed.
       if (++r.tvFails >= 5) { r.tvKey = null; r.tvFails = 0; }
-      conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under Big screen.' }); return { changed: true };
+      conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under “Show the game on a TV or laptop”.' }); return { changed: true };
     }
     r.tvFails = 0;
     return { tv: true };
