@@ -107,6 +107,12 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   const tvPop = () => tvp.evaluate(() => [...document.querySelectorAll('#pops .pop')].map(p => p.textContent.replace(/\s+/g, ' ').trim()).join(' | '));
   for (let i = 0; i < 6; i++) { await host.pg.click('#lp'); await sleep(250); } // a 90-minute game (108 s at test speed), so screenshots don't run it out
   await host.pg.click('#start');
+  // everyone reads how to play first; roles are drawn when the countdown ends
+  await sleep(1200);
+  console.log('briefing on a phone:', await P[1].pg.$eval('#brief', e => e.textContent.replace(/\s+/g, ' ').trim()).catch(() => '(none)'));
+  console.log('briefing on the TV:', await tvp.$eval('#brief', e => e.hidden ? '(hidden)' : e.textContent.replace(/\s+/g, ' ').trim().slice(0, 90)));
+  await P[1].pg.screenshot({ path: OUT + '/brief.png' }); await tvp.screenshot({ path: OUT + '/tv-brief.png' });
+  await P[1].pg.waitForSelector('#brief', { state: 'detached', timeout: 10000 });
   await sleep(900); console.log('TV pop-up at start:', await tvPop()); await tvShot('start', 0);
   await sleep(1500); // the head start is only 6 s at test speed
   const pins = []; for (const p of P) pins.push(await p.pg.$$eval('.startpin', e => e.length));
@@ -149,17 +155,30 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   // catch: hider shows QR, seeker types the code
   await hidersP[0].pg.click('#myqr'); const digits = (await hidersP[0].pg.textContent('.bigcode')).trim();
   await hidersP[0].pg.screenshot({ path: OUT + '/qr.png' }); await hidersP[0].pg.click('#mclose');
+  // a catch only counts up close: first try from where the seeker stands, then walk over
+  await seeker.pg.click('#scan'); await sleep(500); await seeker.pg.fill('#sc', digits); await seeker.pg.click('#scgo'); await sleep(1200);
+  console.log('catch from afar:', await seeker.pg.evaluate(() => [...document.querySelectorAll('.toast')].map(t => t.textContent).pop() || '(no message)'));
+  await seeker.pg.click('#mclose').catch(() => {});
+  const near = { latitude: base.lat + 0.0003, longitude: base.lng + 0.0003 };
+  await seeker.ctx.setGeolocation(near); await hidersP[0].ctx.setGeolocation(near); await sleep(3500);
   await seeker.pg.click('#scan'); await sleep(800); await seeker.pg.screenshot({ path: OUT + '/scan.png' }); await seeker.pg.fill('#sc', digits); await seeker.pg.click('#scgo'); await sleep(1500);
   console.log('TV pop-up after catch:', await tvPop()); await tvShot('catch', 0);
   await sleep(4500); console.log('TV pop-up next:', await tvPop()); await tvShot('shrink', 0);
   console.log('after catch, chips:', await seeker.pg.textContent('#chips'));
   console.log('caught hider role:', await hidersP[0].pg.textContent('#role'));
   await hidersP[0].pg.screenshot({ path: OUT + '/spectator.png' });
-  // SOS from the second hider (hold 2 s)
+  // SOS from the second hider (hold 2 s), pressed while their phone is offline: their own SOS screen shows at once,
+  // and the SOS goes out when they're back online
   const sb = await hidersP[1].pg.$('#sosb'); const sbb = await sb.boundingBox();
   await hidersP[1].pg.bringToFront();
+  await hidersP[1].ctx.setOffline(true); await sleep(1500);
   await hidersP[1].pg.mouse.move(sbb.x + 30, sbb.y + 30); await hidersP[1].pg.mouse.down(); await sleep(2300); await hidersP[1].pg.mouse.up();
-  await sleep(5000);
+  await sleep(7000);
+  console.log('offline SOS screen:', await hidersP[1].pg.$eval('#osos', e => e.textContent.replace(/\s+/g, ' ').trim().slice(0, 140)).catch(() => '(not shown)'));
+  await hidersP[1].pg.screenshot({ path: OUT + '/sos-offline.png' });
+  await hidersP[1].ctx.setOffline(false);
+  await hidersP[1].pg.waitForSelector('#osos', { state: 'detached', timeout: 15000 }).catch(() => console.log('offline SOS screen did not close'));
+  await sleep(3000);
   console.log('TV during SOS:', (await tvp.textContent('#sos')).replace(/\s+/g, ' ').trim(), '| SOS marker:', await tvp.$$eval('.who.sos', e => e.length)); await tvShot('sos', 0);
   console.log('host SOS panel:', (await host.pg.textContent('#sos')).replace(/\s+/g, ' ').slice(0, 160));
   await seeker.pg.screenshot({ path: OUT + '/sos-seeker.png' });
@@ -208,7 +227,11 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   console.log('safety log entries:', await host.pg.$$eval('.slog div', e => e.length));
   // everyone leaves: the big screen says the room is closed
   console.log('TV before everyone leaves, closed shown:', await tvp.$eval('#closed', e => !e.hidden));
-  for (const p of P) { await p.pg.click('#leave2').catch(e => console.log(p.name, 'could not leave:', e.message.split('\n')[0])); await sleep(400); }
+  for (const p of P) {
+    await p.pg.click('#leave2').catch(e => console.log(p.name, 'could not leave:', e.message.split('\n')[0])); await sleep(300);
+    if (p === P[0]) { console.log('leave dialog:', (await p.pg.textContent('#modal')).replace(/\s+/g, ' ').trim()); await p.pg.screenshot({ path: OUT + '/leave-confirm.png' }); }
+    await p.pg.click('#lyes').catch(e => console.log(p.name, 'no leave confirmation:', e.message.split('\n')[0])); await sleep(400);
+  }
   await sleep(2500);
   console.log('TV after everyone left:', await tvp.$eval('#closed', e => e.hidden ? '(not shown)' : e.textContent.replace(/\s+/g, ' ').trim()));
   await tvp.screenshot({ path: OUT + '/tv-closed.png' });

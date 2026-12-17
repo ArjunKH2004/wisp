@@ -61,6 +61,7 @@ function onMsg(m) {
       S = m; recvAt = Date.now(); clockOffset = m.serverNow - Date.now();
       if (prevState === 'play' && m.state === 'over') onGameOver();
       onSosChange(prevSos, m.sos);
+      flushSos();
       stateSounds(prevS, m);
       render(); break;
     }
@@ -75,6 +76,7 @@ function onMsg(m) {
     case 'draw': pendingDraw = m.seekers; if (screen === 'play' && S.you.role) { showDraw(pendingDraw); pendingDraw = null; } break;
     case 'tvKey': showTvLink(m.key); break;
     case 'catchResult': toast(m.text); if (m.ok) closeModal(); else sfx('error'); break;
+    case 'hint': toast(m.text, 6000); sfx('ping'); break;
     case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); sfx('caught'); break;
     case 'ptt': queueAudio(m.data, m.mime, `${m.from} is talking`); break;
     case 'sosAlarm': startAlarm(m.name); break;
@@ -107,9 +109,7 @@ function sendLoc(force) {
 setInterval(() => { if (!S) return; sendLoc(false); if (Date.now() - lastSent > 10000) send({ t: 'hb' }); }, 2000);
 
 /* ================= audio: unlock, walkie-talkie playback, SOS siren ================= */
-let actx = null;
-function ac() { if (!actx) { const C = window.AudioContext || window.webkitAudioContext; if (C) actx = new C(); } return actx; }
-document.addEventListener('pointerdown', () => { const c = ac(); if (c && c.state !== 'running') c.resume().catch(() => {}); }, true);
+const { ac, radio, RADIO_OPEN, SFX, hushGhoul } = window.WISP_SOUND; // sound.js
 const audioQ = []; let audioBusy = false;
 function queueAudio(data, mime, label) { audioQ.push({ data, mime, label }); if (!audioBusy) nextAudio(); }
 async function nextAudio() {
@@ -135,112 +135,6 @@ async function nextAudio() {
   }
 }
 
-// Walkie-talkie voice: everything heard over the radio goes through a handheld-radio filter.
-// Voice band only (320 Hz to 3 kHz), a push in the upper mids, soft overdrive, hard compression,
-// a low hiss under it, and a burst of squelch as the channel opens and again as it closes.
-const RADIO_OPEN = 0.16; // seconds of squelch before the voice starts
-let noiseBuf = null;
-function noise(c) {
-  if (!noiseBuf) { noiseBuf = c.createBuffer(1, c.sampleRate, c.sampleRate); const d = noiseBuf.getChannelData(0); for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1; }
-  const s = c.createBufferSource(); s.buffer = noiseBuf; s.loop = true; return s;
-}
-function filt(c, type, f, q, gain) { const b = c.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; if (gain) b.gain.value = gain; return b; }
-function squelch(c, at, len) {
-  const s = noise(c), bp = filt(c, 'bandpass', 2200, 0.6), g = c.createGain();
-  g.gain.setValueAtTime(0.18, at); g.gain.setValueAtTime(0.18, at + len * 0.6); g.gain.exponentialRampToValueAtTime(0.001, at + len);
-  s.connect(bp); bp.connect(g); g.connect(c.destination); s.start(at); s.stop(at + len + 0.02);
-}
-function radio(c) {
-  const t = c.currentTime;
-  const hp = filt(c, 'highpass', 320, 0.7), hp2 = filt(c, 'highpass', 320, 0.7);
-  const mid = filt(c, 'peaking', 1800, 1.2, 8);
-  const lp = filt(c, 'lowpass', 3000, 0.7), lp2 = filt(c, 'lowpass', 3000, 0.7);
-  const drive = c.createWaveShaper(), n = 1024, curve = new Float32Array(n);
-  for (let i = 0; i < n; i++) { const x = i * 2 / n - 1; curve[i] = Math.tanh(x * 4) / Math.tanh(4); }
-  drive.curve = curve; drive.oversample = '2x';
-  const comp = c.createDynamicsCompressor(); comp.threshold.value = -30; comp.knee.value = 6; comp.ratio.value = 12; comp.attack.value = 0.002; comp.release.value = 0.12;
-  const out = c.createGain(); out.gain.value = 0.9;
-  hp.connect(hp2); hp2.connect(mid); mid.connect(drive); drive.connect(lp); lp.connect(lp2); lp2.connect(comp); comp.connect(out); out.connect(c.destination);
-  const hiss = noise(c), hb = filt(c, 'bandpass', 2600, 0.5), hg = c.createGain(); hg.gain.value = 0.02;
-  hiss.connect(hb); hb.connect(hg); hg.connect(c.destination); hiss.start(t);
-  squelch(c, t, RADIO_OPEN);
-  let closed = false;
-  return {
-    input: hp,
-    close() {
-      if (closed) return; closed = true;
-      const e = c.currentTime; squelch(c, e, 0.2); hg.gain.setTargetAtTime(0, e + 0.12, 0.03); hiss.stop(e + 0.3);
-      setTimeout(() => { try { hp.disconnect(); out.disconnect(); hg.disconnect(); } catch (err) {} }, 600);
-    },
-  };
-}
-// Game sounds: tiny chiptune effects synthesised on the spot (no audio files to download).
-// Off with the "Game sounds" switch. The SOS alarm and walkie-talkie voices always play, and a silent
-// SOS sender's phone stays completely quiet.
-const SFX_VOL = 0.12;
-const NOTE = n => 440 * Math.pow(2, (n - 69) / 12);
-function blip(c, at, f, len, o = {}) {
-  const osc = c.createOscillator(), g = c.createGain(), v = SFX_VOL * (o.vol || 1);
-  osc.type = o.type || 'square'; osc.frequency.setValueAtTime(f, at);
-  if (o.to) osc.frequency.exponentialRampToValueAtTime(o.to, at + len);
-  g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(v, at + 0.006); g.gain.setValueAtTime(v, at + len * 0.6); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-  osc.connect(g); g.connect(c.destination); osc.start(at); osc.stop(at + len + 0.02);
-}
-function puff(c, at, len, f, vol = 1) {
-  const s = noise(c), lp = filt(c, 'lowpass', f, 0.7), g = c.createGain();
-  g.gain.setValueAtTime(SFX_VOL * vol, at); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
-  s.connect(lp); lp.connect(g); g.connect(c.destination); s.start(at); s.stop(at + len + 0.02);
-}
-const tune = (c, at, notes, step, o = {}) => notes.forEach((n, i) => n && blip(c, at + i * step, NOTE(n), o.len || step * 0.9, o));
-// The intro's ghoul: a stepped 8-bit wail (pitch snaps to semitones, volume flickers in steps) over a breathy hiss.
-// It plays through one gain node, so the landing can fade it out early when the intro is tapped away.
-let ghoulOut = null;
-function ghoul(c, at) {
-  const D = 2.7, STEP = 0.05, out = c.createGain(), pts = [[0, 48], [0.22, 60], [0.4, 55], [0.7, 66], [0.88, 62], [1, 57]];
-  out.gain.setValueAtTime(1, at); out.connect(c.destination); ghoulOut = out;
-  const curve = x => { let i = 0; while (i < pts.length - 2 && x > pts[i + 1][0]) i++; const [x0, m0] = pts[i], [x1, m1] = pts[i + 1]; const k = (x - x0) / (x1 - x0); return m0 + (m1 - m0) * (0.5 - Math.cos(Math.PI * k) / 2); };
-  const voice = (type, shift, vol) => {
-    const o = c.createOscillator(), g = c.createGain(); o.type = type;
-    for (let s = 0; s <= D; s += STEP) {
-      const x = s / D, wob = Math.sin(s * 2 * Math.PI * 5.5) * 0.7;
-      o.frequency.setValueAtTime(NOTE(Math.round(curve(x) + wob) + shift), at + s);
-      const env = Math.min(1, s / 0.35, (D - s) / 0.7), flick = (Math.floor(s / STEP) % 3 === 2) ? 0.55 : 1;
-      g.gain.setValueAtTime(Math.max(0.0001, SFX_VOL * vol * env * flick), at + s);
-    }
-    g.gain.setValueAtTime(0.0001, at + D);
-    o.connect(g); g.connect(out); o.start(at); o.stop(at + D + 0.05);
-  };
-  voice('square', 0, 0.45); voice('triangle', -12, 0.9);
-  const n = noise(c), bp = filt(c, 'bandpass', 700, 0.8), ng = c.createGain();
-  ng.gain.setValueAtTime(0.0001, at); ng.gain.exponentialRampToValueAtTime(SFX_VOL * 0.35, at + 0.6); ng.gain.exponentialRampToValueAtTime(0.0001, at + D);
-  n.connect(bp); bp.connect(ng); ng.connect(out); n.start(at); n.stop(at + D + 0.05);
-}
-function hushGhoul() { const c = actx, g = ghoulOut; ghoulOut = null; if (!c || !g) return; g.gain.cancelScheduledValues(c.currentTime); g.gain.setValueAtTime(g.gain.value, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.15); }
-const SFX = {
-  ghoul,
-  tap:     (c, t) => blip(c, t, NOTE(84), 0.03, { vol: 0.3 }),
-  error:   (c, t) => tune(c, t, [45, 45], 0.09, { len: 0.07, vol: 0.6 }),
-  join:    (c, t) => tune(c, t, [76, 81], 0.07, { type: 'triangle', vol: 0.9 }),
-  leave:   (c, t) => tune(c, t, [81, 76], 0.07, { type: 'triangle', vol: 0.7 }),
-  roll:    (c, t) => { for (let i = 0; i < 16; i++) puff(c, t + i * 0.11, 0.05, 3000, 0.5); },
-  wisp:    (c, t) => { tune(c, t, [72, 76, 79, 84, 88], 0.07, { type: 'triangle' }); blip(c, t + 0.35, NOTE(96), 0.3, { type: 'sine', vol: 0.4 }); },
-  wander:  (c, t) => tune(c, t, [55, 0, 51], 0.16, { len: 0.22, vol: 0.8 }),
-  release: (c, t) => { tune(c, t, [55, 55, 62], 0.13, { len: 0.11 }); blip(c, t + 0.39, NOTE(62), 0.4, { vol: 0.8 }); },
-  ping:    (c, t) => { blip(c, t, NOTE(96), 0.35, { type: 'sine', to: NOTE(91) }); blip(c, t + 0.2, NOTE(96), 0.3, { type: 'sine', to: NOTE(91), vol: 0.35 }); },
-  warn:    (c, t) => tune(c, t, [76, 72, 76, 72], 0.17, { type: 'triangle', len: 0.14 }),
-  shrink:  (c, t) => { blip(c, t, NOTE(79), 0.5, { type: 'triangle', to: NOTE(55) }); blip(c, t + 0.1, NOTE(74), 0.45, { type: 'triangle', to: NOTE(50), vol: 0.5 }); },
-  snuff:   (c, t) => { puff(c, t, 0.4, 900); blip(c, t, NOTE(72), 0.35, { type: 'sine', to: NOTE(48), vol: 0.7 }); },
-  gotone:  (c, t) => tune(c, t, [72, 79, 84, 91], 0.06, { vol: 0.8 }),
-  caught:  (c, t) => { puff(c, t, 0.4, 900); tune(c, t + 0.15, [72, 67, 64, 60], 0.15, { type: 'triangle' }); },
-  tick:    (c, t) => blip(c, t, NOTE(90), 0.03, { vol: 0.4 }),
-  go:      (c, t) => blip(c, t, NOTE(84), 0.25, { vol: 0.6 }),
-  win:     (c, t) => { tune(c, t, [72, 76, 79, 84, 0, 79, 84], 0.1, { type: 'triangle' }); blip(c, t + 0.7, NOTE(88), 0.5, { type: 'triangle' }); },
-  lose:    (c, t) => tune(c, t, [67, 63, 60, 0, 55], 0.18, { type: 'triangle', len: 0.2 }),
-  resume:  (c, t) => tune(c, t, [79, 84], 0.1, { type: 'triangle', len: 0.2 }),
-  light:   (c, t) => { puff(c, t, 0.3, 2400, 0.5); tune(c, t + 0.05, [84, 88, 91, 96], 0.05, { type: 'triangle', vol: 0.7 }); blip(c, t + 0.25, NOTE(100), 0.4, { type: 'sine', vol: 0.3 }); },
-  keyup:   (c, t) => tune(c, t, [88, 93], 0.04, { len: 0.035, vol: 0.5 }),
-  roger:   (c, t) => tune(c, t, [93, 88], 0.06, { len: 0.05, vol: 0.5 }),
-};
 const quietPhone = () => !!(S && S.sos && S.sos.pid === S.you.id && S.sos.silent);
 function sfx(name) {
   if (prefs.sfx === false || quietPhone()) return;
@@ -290,7 +184,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ================= brand ================= */
 // The WISP mark and the night map live in wisp-map.js, shared with the TV screen.
-const { WORDMARK, CREDITS, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
+const { WORDMARK, CREDITS, HOWTO, howCard, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
 const BRAND = (h = 92) => `<div class="lockup">${WORDMARK(h)}<p class="tag">stay unseen</p></div>`;
 
 /* ================= maps (wisp-map.js) ================= */
@@ -311,6 +205,7 @@ const lb = (t, tone) => `<div class="lb t-${tone}">${esc(t)}</div>`;
 /* ================= render ================= */
 function render() {
   const want = !S ? 'home' : S.state;
+  if (want !== 'home' && !window.maplibregl) { WISP.loadMap().then(render, () => toast('Couldn’t load the map. Check your connection.')); return; }
   if (want !== screen) {
     teardown();
     screen = want;
@@ -329,7 +224,7 @@ function update() {
   else if (screen === 'home') { const b = $('#conn'); if (b) b.textContent = (room || creating) && !online() ? 'Connecting to the game server…' : ''; }
 }
 let maps = [];
-function teardown() { maps.forEach(m => { try { m.remove(); } catch (e) {} }); maps = []; closeModal(); }
+function teardown() { const bf = $('#brief'); if (bf && !(S && S.brief)) bf.remove(); maps.forEach(m => { try { m.remove(); } catch (e) {} }); maps = []; closeModal(); }
 setInterval(() => { if (screen === 'play') updateGame(); }, 250);
 
 /* ---------------- home ---------------- */
@@ -348,6 +243,7 @@ function buildHome() {
     </section>
     <div class="or" aria-hidden="true">or</div>
     <button id="create" class="full">Create a new room</button>
+    <button id="howb" class="linkbtn">How to play</button>
     <p class="hint">You'll be asked for location. Keep this page open and the screen on during a game: browsers stop sharing location when the page is in the background.</p>
     <p class="hint" id="conn"></p>
     ${CREDITS}
@@ -356,6 +252,8 @@ function buildHome() {
   $('#nm').oninput = () => fieldErr('nm', '');
   $('#jc').oninput = () => fieldErr('jc', '');
   $('#join').onclick = () => { const okName = nameOk(), c = $('#jc').value.toUpperCase().trim(); if (c.length !== 4) { fieldErr('jc', BAD_CODE); if (okName) $('#jc').focus(); return; } if (!okName) return; room = c; LS.set('room', c); connect(); startGeo(); };
+  $('#howb').onclick = showHowTo;
+  setTimeout(() => WISP.loadMap().catch(() => {}), 4000); // fetch the map quietly once the intro is done
   $('#create').onclick = () => { fieldErr('jc', ''); if (!nameOk()) return; room = null; creating = true; connect(); startGeo(); };
   $('#jc').onkeydown = e => { if (e.key === 'Enter') $('#join').click(); };
   introWisp($('.home'), () => { hushGhoul(); sfx('light'); }, () => {
@@ -396,7 +294,7 @@ function buildLobby() {
     </div>
     <div id="starter" class="starter"></div>
   </div>`;
-  $('#leave').onclick = () => { send({ t: 'leave' }); leaveRoom(); };
+  $('#leave').onclick = confirmLeave;
   $('#tvb').onclick = () => { if (!send({ t: 'tvKey' })) toast('Not connected to the game server'); };
   $('#share').onclick = async () => {
     const url = WISP.ROOT + '?join=' + S.code;
@@ -435,8 +333,49 @@ function buildLobby() {
 const isHost = () => S && S.you && S.you.host;
 // Sliders show the chosen part of the track in cyan: --fill is how far along the thumb is.
 function fillRanges() { document.querySelectorAll('input[type=range]').forEach(r => r.style.setProperty('--fill', ((r.value - r.min) / (r.max - r.min) * 100).toFixed(1) + '%')); }
+// Leaving a room asks first: one stray tap shouldn't drop you out (or hand over the host's crown).
+function confirmLeave() {
+  if (!S) return leaveRoom();
+  const others = S.players.length - 1, host = isHost();
+  const why = S.state === 'over' ? 'You won’t be in the rematch.' : S.brief ? 'The game is about to start without you.' : 'You can join again with the room code.';
+  modal(`<h2>Leave this room?</h2><p class="dim dialog-w">${why}${host && others > 0 ? ' Someone else becomes the host.' : ''}</p>
+    <button class="go danger dialog-w" id="lyes">Leave</button><button class="ghost dialog-w" id="lno">Stay</button>`);
+  $('#lyes').onclick = () => { closeModal(); send({ t: 'leave' }); leaveRoom(); };
+  $('#lno').onclick = closeModal;
+}
+// Closing the tab, reloading or going back during a room asks too (browsers show their own wording).
+addEventListener('beforeunload', e => { if (S && (S.state === 'play' || S.brief || (S.state === 'lobby' && S.players.length > 1))) { e.preventDefault(); e.returnValue = ''; } });
 function leaveRoom() { room = null; LS.del('room'); S = null; disconnect(); render(); }
+/* ---------------- how to play ---------------- */
+function showHowTo() {
+  modal(`<h2>How to play</h2><div class="howlist">${HOWTO(S && S.settings).map(c => howCard(c)).join('')}</div>
+    <button class="ghost dialog-w" id="mclose">Got it</button>`);
+  $('#mclose').onclick = closeModal;
+}
+// After the host presses Start, everyone reads the cards for a few seconds; then the server draws the roles.
+let briefIv = null;
+function updateBrief() {
+  let el = $('#brief');
+  const b = S && S.state === 'lobby' ? S.brief : null;
+  if (!b) { if (el) el.remove(); clearInterval(briefIv); briefIv = null; return; }
+  const cards = HOWTO(S.settings);
+  if (!el) {
+    closeModal();
+    el = document.createElement('div'); el.className = 'modal brief'; el.id = 'brief'; el.setAttribute('role', 'dialog'); el.setAttribute('aria-label', 'How to play');
+    el.innerHTML = `<p class="sec">How to play</p><div class="bars">${cards.map(() => '<i><b></b></i>').join('')}</div>
+      <div id="bcard"></div><p class="hint">Roles are drawn in <b id="bleft"></b></p>`;
+    document.body.appendChild(el); el.dataset.k = '-1';
+    sfx('ping');
+  }
+  const left = Math.max(0, b.until - serverNow()), done = Math.min(1, 1 - left / b.len), each = 1 / cards.length;
+  const k = Math.min(cards.length - 1, Math.floor(done / each));
+  el.querySelectorAll('.bars b').forEach((x, i) => x.style.width = Math.round(Math.max(0, Math.min(1, (done - i * each) / each)) * 100) + '%');
+  if (el.dataset.k !== String(k)) { el.dataset.k = k; $('#bcard').innerHTML = howCard(cards[k], ' big'); }
+  $('#bleft').textContent = Math.ceil(left / 1000) + ' s';
+  if (!briefIv) briefIv = setInterval(updateBrief, 200);
+}
 function updateLobby() {
+  updateBrief();
   if (!lob || !S) return;
   const s = S.settings, host = isHost();
   $('#tvb').hidden = !host;
@@ -683,7 +622,8 @@ async function openScanner() {
   try { stream = await gUM({ video: { facingMode: 'environment' }, audio: false }); } catch (e) { $('#sh').textContent = 'Camera not available. Type the code instead.'; return; }
   if (stop) { stream.getTracks().forEach(t => t.stop()); return; }
   const v = $('#sv'); v.srcObject = stream; v.play().catch(() => {});
-  const det = 'BarcodeDetector' in window ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+  const det = 'BarcodeDetector' in window && (await BarcodeDetector.getSupportedFormats().catch(() => [])).includes('qr_code') ? new BarcodeDetector({ formats: ['qr_code'] }) : null;
+  if (!det) WISP.loadQR().catch(() => {});
   const cv = document.createElement('canvas'), cx = cv.getContext('2d', { willReadFrequently: true });
   let busy = false, lastSent = '';
   iv = setInterval(async () => {
@@ -691,7 +631,7 @@ async function openScanner() {
     try {
       let text = null;
       if (det) { const r = await det.detect(v); if (r[0]) text = r[0].rawValue; }
-      else { const w = 480, h = Math.round(v.videoHeight / v.videoWidth * w); cv.width = w; cv.height = h; cx.drawImage(v, 0, 0, w, h); const r = jsQR(cx.getImageData(0, 0, w, h).data, w, h); if (r) text = r.data; }
+      else { const w = 480, h = Math.round(v.videoHeight / v.videoWidth * w); cv.width = w; cv.height = h; cx.drawImage(v, 0, 0, w, h); const r = window.jsQR ? jsQR(cx.getImageData(0, 0, w, h).data, w, h) : null; if (r) text = r.data; }
       if (text && text !== lastSent) { const mm = text.match(/^HS:([A-Z0-9]{4}):(\d{4})$/); if (mm && mm[1] === S.code) { lastSent = text; vibrate(100); send({ t: 'catch', code: mm[2] }); } else if (!mm) $('#sh').textContent = 'That isn’t a hide and seek code.'; }
     } catch (e) {}
     busy = false;
@@ -758,11 +698,44 @@ async function upload(blob, q, okText) {
 
 /* ---------------- SOS ---------------- */
 let sosCap = null;
+// SOS without a connection: sending would silently fail exactly when help matters most. So the phone shows its own
+// SOS screen straight away (calls and texts work without mobile data), and the SOS goes out the moment the game
+// server is reachable again. The same happens if the server hasn't confirmed an SOS within a few seconds.
+let pendingSos = null, sosWait = null;
+function sendSos(silent) {
+  clearTimeout(sosWait);
+  if (send({ t: 'sos', silent })) { sosWait = setTimeout(() => { if (!(S && S.sos)) offlineSos(silent); }, 6000); return; }
+  offlineSos(silent);
+}
+function flushSos() {
+  if (!pendingSos || !S) return;
+  if (S.sos && S.sos.pid === S.you.id) { pendingSos = null; closeOfflineSos(); return; }
+  if (S.state === 'play' && !S.sos && send({ t: 'sos', silent: pendingSos.silent })) { pendingSos = null; closeOfflineSos(); toast('Back online: your SOS has gone out.', 6000); }
+}
+function closeOfflineSos() { const o = $('#osos'); if (o) o.remove(); }
+function offlineSos(silent) {
+  pendingSos = { silent };
+  const num = (S && S.settings && S.settings.emergency) || '112', name = (S && S.you && S.you.name) || prefs.name || 'a player';
+  const where = myLoc ? ` Last known location: https://maps.google.com/?q=${myLoc.lat.toFixed(6)},${myLoc.lng.toFixed(6)} (accurate to about ${myLoc.acc} m).` : '';
+  const body = `SOS from ${name} during a game of Wisp (real-world hide and seek). My phone has no data signal.${where}`;
+  const cs = prefs.contacts.filter(c => c.phone.trim());
+  closeOfflineSos();
+  const el = document.createElement('div'); el.className = 'modal osos'; el.id = 'osos'; el.setAttribute('role', 'alertdialog');
+  el.innerHTML = `<div class="kick">SOS · NO CONNECTION</div><h2>Get help now</h2>
+    <p class="dim dialog-w">Your phone can’t reach the game right now. Calling and texting still work. Your SOS goes to everyone in the room as soon as you’re back online.</p>
+    <a class="btn white dialog-w" href="tel:${esc(num)}">Call ${esc(num)}</a>
+    <div class="row dialog-w">${cs.length ? cs.map(c => `<a class="btn ghost grow" href="${esc(smsLink(c.phone, body))}">Text ${esc(c.name || c.phone)}</a>`).join('') : '<p class="small">No emergency contacts saved on this phone.</p>'}</div>
+    <p class="small" id="osst">Trying to reconnect…</p>
+    <button class="ghost dialog-w" id="ocancel">I’m safe, cancel the SOS</button>`;
+  document.body.appendChild(el);
+  $('#ocancel').onclick = () => { pendingSos = null; clearTimeout(sosWait); closeOfflineSos(); };
+  if (!ws && (room || S)) connect();
+}
 const sosSelf = () => !!(S && S.sos && S.sos.pid === S.you.id && S.sos.state === 'active');
 function bindSos(btn) {
   let st = 0, iv = null, taps = [];
   const clear = () => { clearInterval(iv); iv = null; btn.style.setProperty('--p', '0%'); };
-  const fire = () => { clear(); taps = []; if (S && S.state === 'play' && !S.sos) { send({ t: 'sos', silent: prefs.sosMode === 'silent' }); vibrate(prefs.sosMode === 'silent' ? 0 : [100, 50, 100]); } };
+  const fire = () => { clear(); taps = []; if (S && S.state === 'play' && !S.sos) { sendSos(prefs.sosMode === 'silent'); vibrate(prefs.sosMode === 'silent' ? 0 : [100, 50, 100]); } };
   const tapOnce = () => { const n = performance.now(); taps = taps.filter(t => n - t < 1300); taps.push(n); if (taps.length >= 3) fire(); };
   btn.addEventListener('pointerdown', e => { e.preventDefault(); if (btn.disabled) return; st = performance.now(); clearInterval(iv); iv = setInterval(() => { const p = (performance.now() - st) / 2000; btn.style.setProperty('--p', Math.min(100, p * 100) + '%'); if (p >= 1) fire(); }, 30); });
   // Also fire on release after a full 2 s hold, in case the timer was slowed down (busy or throttled phone).
@@ -888,7 +861,7 @@ function buildEnd() {
     <div id="again" class="mt-3"></div>
     <button class="ghost full" id="leave2">Leave room</button>
   </div>`;
-  $('#leave2').onclick = () => { send({ t: 'leave' }); leaveRoom(); };
+  $('#leave2').onclick = confirmLeave;
   loadReel(); setTimeout(loadReel, 6000); setTimeout(loadReel, 15000);
 }
 function updateEnd() {

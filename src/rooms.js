@@ -97,6 +97,7 @@ export class Room extends DurableObject {
   async schedule() {
     const t = Date.now();
     if (this.r && this.r.state === 'play') return this.ctx.storage.setAlarm(t + 1000);
+    if (this.r && this.r.brief) return this.ctx.storage.setAlarm(Math.max(t + 50, this.r.brief.until));
     const due = [];
     if (this.r && this.r.emptySince) due.push(this.r.emptySince + EMPTY_ROOM_MS);
     for (const m of this.media) due.push(m.at + RETAIN_MS);
@@ -215,10 +216,11 @@ export class Room extends DurableObject {
 
   async alarm() {
     const r = this.r, t = Date.now();
-    if (r && r.state === 'play') {
+    if (r && (r.state === 'play' || r.brief)) {
+      const wasBrief = !!r.brief;
       G.tick(r, this.io, this.R);
       this.push();
-      if (++this.ticks % 10 === 0 || r.state !== 'play') await this.save();
+      if (++this.ticks % 10 === 0 || r.state !== 'play' || wasBrief) await this.save();
       return this.schedule();
     }
     // Housekeeping: forget empty rooms; delete stored media after 30 days.

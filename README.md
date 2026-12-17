@@ -9,8 +9,12 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 - Each team has a push-to-talk walkie-talkie. Wisps are caught by scanning their QR code.
 - You can record POV clips during the game. After the game they're put together into a highlight reel.
 - **Big screen:** in the lobby, the host taps **Big screen** to get a shareable link (`/tv?room=CODE`) and a 6-digit password. Open the link on a TV or laptop and type the password. The map of the zone fills the screen, with the clock, which wisps are still glowing and a feed beside it. Full-screen pop-ups mark every catch, zone change, head-start end, quit, SOS and the result. It is made for an audience: everyone moves live on the map (wisps as flames, wanderers as lanterns, an SOS in red), so keep it out of the players' sight. It never gets catch codes, player ids, the SOS link or the safety log. Five wrong passwords throw the password away, and **New password** unlinks any screen already showing the room. When everyone has left, or nobody has been connected for a minute, the screen shows **Room closed**, and it picks the game up again if players come back.
+- **How to play:** when the host presses Start, every phone (and the big screen) shows three how-to-play cards for 15 seconds, then the roles are drawn. The home screen has a **How to play** button too.
+- **Fair play:** a player's secret id never leaves the server (everyone else sees a separate public id), so nobody can rejoin as someone else. Wrong catch codes are limited to 5 a minute, and a catch only counts when the two phones are close (about 60 m plus GPS accuracy) or a location is missing. A wisp that stays within 25 m for 3 minutes is reported to the wanderers (not where), and that wisp is told.
+- Leaving asks first: **Leave Room** and **Quit** open a confirmation, and closing or reloading the page during a room asks too.
 - **Safety:**
   - SOS (hold 2 s or tap 3 times) pauses the game and shares your live location, camera and audio with everyone, plus a live link for your emergency contacts.
+  - SOS with no connection: the phone shows its own SOS screen at once, with **Call 112** and texts to your emergency contacts (with your last known location), and sends the SOS to the room as soon as it's back online.
   - Silent SOS, a call-112 button and "going with a buddy".
   - Night mode, offline checks, no-go areas and a safety log.
 
@@ -24,6 +28,10 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 | Clips and SOS recordings | Stored in each room's Durable Object (SQLite), split into 1 MB parts. No R2 and no card needed |
 
 **Look:** everything is pixel art. Wisps are animated pixel flames, drawn frame by frame in sprite sheets (`public/sprites/`), and the map is drawn at low resolution and scaled up without smoothing. `tools/make-sprites.py` (Python with Pillow) redraws every sprite and `public/icon.svg`; run it after changing a colour or a frame. Fonts and their licences are listed in `public/fonts/FONTS.txt`. The emergency-contact page (`live.html`) stays in a plain system font so it is easy to read in a hurry. Every screen follows one design system, `public/tokens.css`, documented in `DESIGN.md`; run `python3 tools/check-design.py` before pushing a style change.
+
+**Loading:** the home screen loads only what it needs. The map library (1 MB) loads in the background after the intro, and the QR reader only on phones without a built-in barcode detector.
+
+**Code layout:** `public/app.js` is the phone app, `public/sound.js` makes every sound (radio filter and sound effects), `public/wisp-map.js` is shared with the big screen (map, wordmark, intro, how-to-play cards, loader).
 
 **Intro and sounds:** the home screen opens with a wisp flying in and lighting the wordmark. Game moments (joins, the draw, head start over, glimpses, zone warnings, catches, the end) have small chiptune sounds made in the browser; they can be switched off in the lobby.
 
@@ -95,9 +103,15 @@ On the Workers Free plan you get 100,000 requests per day. Each incoming WebSock
 
 ## Tests
 
+The game rules have fast unit tests (no browser needed): who can see what, rejoining, the how-to-play countdown, catch limits and distance, the still-wisp hint.
+
+```bash
+npm test
+```
+
 Set `WISP_SUBPATH=1` and `PROXY_CONFIG=<wrangler.toml of a router Worker>` to run the end-to-end test with the app under `/wisp/` behind that router (point its `/wisp` origin at `http://127.0.0.1:3111`).
 
-The end-to-end test starts the rooms Worker and the Pages site locally, then plays a 4-player game in headless Chromium. It covers pings, a catch, zone shrinking, SOS with live media, the emergency-contact live page, resuming, game end, the highlight reel and the safety log.
+The end-to-end test (`npm run test:e2e`) starts the rooms Worker and the Pages site locally, then plays a 4-player game in headless Chromium. It covers the how-to-play countdown, pings, a catch (refused from afar, then up close), zone shrinking, SOS sent while offline, SOS with live media, the emergency-contact live page, resuming, game end, the highlight reel and the safety log.
 
 ```bash
 npm install --no-save playwright
@@ -108,11 +122,12 @@ npx playwright install chromium
 ```
 
 ```bash
-npm test
+npm run test:e2e
 ```
 
 ## Other scripts
 
+- `python3 tools/pack.py` (or `npm run pack`) zips everything the GitHub repo needs into `wisp-upload.zip`, laid out like the repo. Unzip it at the top of the repo (next to README.md), then upload.
 - `npm run vendor` copies MapLibre, qrcode-generator and jsQR from `node_modules` into `public/vendor/`. Run it after updating those packages.
 - `npm run deploy:rooms` and `npm run deploy:site` deploy from your own computer instead of GitHub. Run `npx wrangler login` first.
 

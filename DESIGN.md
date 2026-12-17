@@ -82,7 +82,9 @@ Both fonts sit on a 16-unit grid.
 | `--type-label` | 16/24 | 24/32 | 32/40 | Buttons, player names, card titles, links, map labels |
 | `--type-caption` | 16/24 | 24/32 | 32/40 | Hints and notes (sentence case) |
 | `--type-body-l` | 24/24 | 24/24 | 24/24 | A label that leads a row ("Room Code") |
-| `--type-body` | 16/16 | 32/40 | 48/56 | All reading text, inputs and settings (TV: bigger) |
+| `--type-body` | 16/16 | 32/40 | 48/56 | Inputs, settings and one-line text (TV: bigger) |
+| `--type-para` | 16/24 | 32/40 | 48/56 | Help and hint paragraphs: the same size as body, with room between lines |
+| `--type-read` | 24/32 | 32/40 | 48/56 | Longer reading: how-to-play cards, dialogs, the offline SOS screen |
 
 The TV uses the same values as the phone below 800px of height (a laptop).
 

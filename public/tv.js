@@ -82,6 +82,7 @@ function build() {
       <div class="mtop"><div class="chip brandchip">${WORDMARK(40)}<span id="rcode"></span></div><div id="phase" class="phase"></div><button id="fs" class="chip fsb">Full screen</button></div>
       <div id="sos" class="sos" hidden></div>
       <div id="over" class="over" hidden></div>
+      <div id="brief" class="tvbrief" hidden></div>
       <div id="pops" class="pops" aria-live="polite"></div>
       <div id="mini" class="mini" aria-live="polite"></div>
       <div id="zinfo" class="zinfo"></div>
@@ -197,6 +198,7 @@ function update() {
   cl.hidden = !shut;
   drawMap();
   drawPeople();
+  drawBrief();
 
   // phase banner at the top of the map
   let ph = '';
@@ -242,6 +244,19 @@ function update() {
   panel(c);
 }
 
+// After the host presses Start: the how-to-play cards, side by side, with the countdown to the draw.
+function drawBrief() {
+  const el = $('#brief'), b = S.state === 'lobby' ? S.brief : null;
+  if (!b) { el.hidden = true; el.dataset.on = ''; return; }
+  if (!el.dataset.on) {
+    el.dataset.on = '1';
+    el.innerHTML = `<div class="tvbrief-in"><div class="lbl">How to play</div><div class="howrow">${WISP.HOWTO(S.settings).map(c => WISP.howCard(c)).join('')}</div>
+      <p class="dim">Roles are drawn in <b id="bleft"></b></p></div>`;
+  }
+  el.hidden = false;
+  const left = Math.max(0, b.until - (S.serverNow + (Date.now() - recvAt)));
+  $('#bleft').textContent = Math.ceil(left / 1000) + ' s';
+}
 function panel(c) {
   const g = S.game, st = S.state, P = S.players;
   if (st === 'lobby') {
@@ -272,7 +287,7 @@ function markNew() { // a little rise for people who have just joined
   seenReady = true;
 }
 const seen = new Set(); let seenReady = false;
-setInterval(() => { if (S && built && S.state === 'play') update(); }, 250);
+setInterval(() => { if (S && built && (S.state === 'play' || S.brief)) update(); }, 250);
 
 /* ================= major moments ================= */
 // Big moments get a full card over the map, one at a time; smaller ones a short note at the top.

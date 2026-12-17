@@ -15,9 +15,9 @@ a{color:var(--c-wisp)}
 .note{color:var(--c-wisp)}
 .tag{font:var(--type-tagline);color:var(--c-wisp);margin:0}
 .kick{font:var(--type-label);text-transform:uppercase;letter-spacing:var(--track-label);color:var(--c-danger)}
-.help{font:var(--type-body);color:var(--c-text-dim);margin:var(--sp-1) 0}
+.help{font:var(--type-para);color:var(--c-text-dim);margin:var(--sp-1) 0}
 .help.c,.hint{text-align:center}
-.hint{font:var(--type-body);color:var(--c-text);margin:var(--sp-2) 0 0}
+.hint{font:var(--type-para);color:var(--c-text);margin:var(--sp-2) 0 0}
 .hint:empty{display:none}
 .upper{text-transform:uppercase;letter-spacing:var(--track-label)}
 
@@ -269,3 +269,28 @@ label.small{display:block;margin:var(--sp-2) 0 var(--sp-1)}
 body{background:var(--c-bg)}
 .sheet button,.modal button,.recenter,#sos button{min-height:var(--h-md)}
 #sos button{font:var(--type-subhead)}  /* SOS stays big and easy to read */
+
+/* how to play: the cards on the home screen, and the countdown everyone sees before roles are drawn */
+.linkbtn{display:block;margin:var(--sp-2) auto 0;min-height:var(--h-sm);padding:0 var(--sp-1);background:transparent;border:0;box-shadow:none;clip-path:none;font:var(--type-label);color:var(--c-wisp);text-decoration:underline;text-underline-offset:var(--px2)}
+.howlist{display:flex;flex-direction:column;gap:var(--sp-1);width:min(86vw,var(--w-dialog));max-height:62vh;overflow:auto}
+.howcard{display:flex;flex-direction:column;align-items:center;gap:var(--px2);padding:var(--sp-2);text-align:center;background:var(--c-raised);border:var(--px) solid var(--c-border)}
+.howcard h2{margin:0;font:var(--type-subhead);color:var(--c-wisp);text-transform:uppercase}
+.howcard p{margin:0;font:var(--type-para);color:var(--c-text)}
+.howcard.big{width:min(86vw,var(--w-dialog));min-height:calc(var(--sp-7) * 3);justify-content:center;gap:var(--sp-1);padding:var(--sp-3) var(--sp-2);animation:fade var(--dur-med) var(--step-ui)}
+.howcard.big p{font:var(--type-read)}
+.brief .sec{margin:0}
+.bars{display:flex;gap:var(--px2);width:min(86vw,var(--w-dialog))}
+.bars i{flex:1;height:var(--px2);background:var(--c-border-soft)}
+.bars b{display:block;height:100%;width:0;background:var(--c-wisp)}
+.brief .hint b{color:var(--c-wisp);font-weight:400}
+.modal p.dim{font:var(--type-read)}
+.brief .hint{font:var(--type-body-l)}
+
+/* SOS while offline: the phone's own screen, with the same weight as the live SOS sheet */
+.osos{background:var(--c-danger-bg);border-top:var(--px2) solid var(--c-danger);z-index:var(--z-toast)}
+.osos .kick{font:var(--type-label);color:var(--c-danger);text-transform:uppercase}
+.osos h2{font:var(--type-heading);color:var(--c-text)}
+.osos .btn.white{min-height:var(--h-md);font:var(--type-subhead)}
+.osos .btn{min-height:var(--h-md)}
+.osos p.dim{color:var(--c-text)}
+.osos .small{font:var(--type-para);color:var(--c-text)}

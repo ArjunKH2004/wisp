@@ -43,6 +43,18 @@ function introWisp(root, onLand, onStart) {
 const SOCIALS = [['kharjun.com', 'https://kharjun.com/'], ['LinkedIn', 'https://www.linkedin.com/in/kharjun/'], ['Behance', 'https://www.behance.net/arjunkh'], ['Instagram', 'https://www.instagram.com/a.rjunnn._/']];
 const CREDITS = `<nav class="credits" aria-label="Made by"><p class="by">made by K H Arjun</p><div>${SOCIALS.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('')}</div></nav>`;
 
+// How to play: three short cards. Everyone sees them after the host presses Start, before roles are drawn
+// (phones and the TV), and the home screen can open them any time. `s` is the room's settings, if known.
+function HOWTO(s) {
+  const ping = s && s.pingMin ? `every ${s.pingMin} min` : 'every few minutes';
+  return [
+    { ico: 'flame', title: 'Wisps hide', text: 'Most of you are wisps. You get a 5-minute head start to slip away from the start point. Wisps see each other live.' },
+    { ico: 'wander', title: 'Wanderers hunt', text: `Wanderers only glimpse where the wisps were, ${ping}. To catch a wisp, scan the QR code on their phone, up close. Stay inside the dashed circle: it closes in.` },
+    { ico: 'sos', title: 'Stay safe', text: 'Hold SOS for 2 seconds or tap it 3 times: the game pauses and everyone sees where you are. Stay off roads, water and no-go areas.' },
+  ];
+}
+const howCard = (c, cls = '') => `<div class="howcard${cls}"><i class="howico ${c.ico}" aria-hidden="true"></i><h2>${c.title}</h2><p>${c.text}</p></div>`;
+
 const STYLE = 'https://tiles.openfreemap.org/styles/fiord';
 const BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#111D32' } }] };
 const EMPTY = { type: 'FeatureCollection', features: [] };
@@ -103,5 +115,20 @@ function drawZones(map, zone, next, nogo) {
 const ROOT = new URL('.', document.currentScript.src).href;
 const WS_ROOT = ROOT.replace(/^http/, 'ws');
 const SHOW_ROOT = ROOT.replace(/^https?:\/\//, '').replace(/\/$/, '');
-window.WISP = { ROOT, WS_ROOT, SHOW_ROOT, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+// Big libraries load only when needed, so the home screen opens fast on mobile data: the map (1 MB) for the
+// lobby and game, the QR reader (250 KB) only on phones without a built-in barcode detector.
+const loaded = {};
+function need(src) {
+  if (!loaded[src]) loaded[src] = new Promise((ok, fail) => {
+    const css = src.endsWith('.css'), el = document.createElement(css ? 'link' : 'script');
+    if (css) { el.rel = 'stylesheet'; el.href = ROOT + src; } else { el.src = ROOT + src; el.async = true; }
+    el.onload = ok; el.onerror = () => { delete loaded[src]; el.remove(); fail(new Error('Could not load ' + src)); };
+    // library styles go first, so WISP's own styles still win
+    if (css) { const first = document.querySelector('link[rel=stylesheet]'); document.head.insertBefore(el, first); } else document.head.appendChild(el);
+  });
+  return loaded[src];
+}
+const loadMap = () => window.maplibregl ? Promise.resolve() : Promise.all([need('vendor/maplibre-gl.css'), need('vendor/maplibre-gl.js')]);
+const loadQR = () => window.jsQR ? Promise.resolve() : need('vendor/jsQR.js');
+window.WISP = { ROOT, loadMap, loadQR, WS_ROOT, SHOW_ROOT, HOWTO, howCard, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();

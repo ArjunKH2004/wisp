@@ -78,7 +78,9 @@
   --type-label:   400 16px/24px var(--f-display);   /* buttons, names, card titles, map labels */
   --type-caption: 400 16px/24px var(--f-display);   /* notes and hints: sentence case */
   --type-body-l:  400 24px/24px var(--f-body);      /* labels that lead a row: "Room Code" */
-  --type-body:    400 16px/16px var(--f-body);      /* all reading text, inputs, settings */
+  --type-body:    400 16px/16px var(--f-body);      /* inputs, settings, one-line text */
+  --type-para:    400 16px/24px var(--f-body);      /* help and hint paragraphs: same size, room between lines */
+  --type-read:    400 24px/32px var(--f-body);      /* longer reading: how to play, dialogs */
   --track-label:.08em;
   --track-code:.2em;
 
@@ -134,6 +136,10 @@ body{background:var(--bg-night),var(--c-bg);color:var(--c-text);font:var(--type-
 .center .lockup,.lockup.center{align-items:center}
 
 /* ---- entry: a wisp flies in and lights the wordmark (introWisp in wisp-map.js) ---- */
+.howico{display:block;flex:none;width:var(--icon-xl);height:var(--icon-xl);background:center/contain no-repeat;image-rendering:pixelated}
+.howico.flame{width:var(--icon-l);background:url(sprites/wisp-flame.png) 0 0/800% 100% no-repeat;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite;filter:var(--glow-wisp)}
+.howico.wander{background-image:url(sprites/wander.png)}
+.howico.sos{background:url(sprites/sos.png) 0 0/200% 100% no-repeat;animation:blink2 calc(var(--frame) * 8) steps(2) infinite}
 .wispfly{position:fixed;left:0;top:0;z-index:var(--z-toast);pointer-events:none;transform-origin:50% 100%}
 .wordmark.unlit{filter:brightness(.24) drop-shadow(0 0 0 transparent)}
 .wordmark.unlit .wmflame{visibility:hidden}

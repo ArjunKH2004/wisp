@@ -13,6 +13,8 @@
   --type-label:   400 24px/32px var(--f-display);
   --type-caption: 400 24px/32px var(--f-display);
   --type-body:    400 32px/40px var(--f-body);
+  --type-para:    400 32px/40px var(--f-body);
+  --type-read:    400 32px/40px var(--f-body);
   --sp-1:16px;--sp-2:24px;--sp-3:32px;--sp-4:48px;--sp-5:64px;--sp-6:96px;--sp-7:128px;
   --h-xs:32px;--h-sm:40px;--h-md:56px;--h-lg:64px;
   --icon-xs:16px;--icon-s:24px;--icon-m:32px;--icon-l:48px;--icon-xl:64px;
@@ -26,6 +28,8 @@
   --type-label:   400 32px/40px var(--f-display);
   --type-caption: 400 32px/40px var(--f-display);
   --type-body:    400 48px/56px var(--f-body);
+  --type-para:    400 48px/56px var(--f-body);
+  --type-read:    400 48px/56px var(--f-body);
   --sp-1:24px;--sp-2:32px;--sp-3:48px;--sp-4:64px;--sp-5:96px;--sp-6:128px;--sp-7:192px;
   --h-xs:48px;--h-sm:56px;--h-md:80px;--h-lg:96px;
   --icon-xs:24px;--icon-s:32px;--icon-m:48px;--icon-l:64px;--icon-xl:96px;
@@ -221,3 +225,14 @@ body.idle .fsb{opacity:0}
   .stage{grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(0,3fr) minmax(0,2fr)}
   .panel{border-left:0;border-top:var(--px) solid var(--c-border)}
 }
+
+/* how to play, shown after the host presses Start until roles are drawn */
+.tvbrief{position:absolute;inset:0;z-index:var(--z-sos);display:grid;place-items:center;padding:var(--sp-5);background:var(--c-scrim-light)}
+.tvbrief-in{display:flex;flex-direction:column;align-items:center;gap:var(--sp-3);max-width:calc(var(--sp-7) * 14);text-align:center;animation:rise var(--dur-slow) var(--step-ui)}
+.tvbrief .lbl{font:var(--type-heading);color:var(--c-wisp);text-transform:uppercase}
+.howrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3)}
+.howrow .howcard{display:flex;flex-direction:column;align-items:center;gap:var(--sp-1);padding:var(--sp-4) var(--sp-3);background:var(--c-surface);border:var(--px) solid var(--c-border)}
+.howrow .howcard h2{margin:0;font:var(--type-subhead);color:var(--c-wisp);text-transform:uppercase}
+.howrow .howcard p{margin:0;font:var(--type-read);color:var(--c-text)}
+.tvbrief p.dim{margin:0;font:var(--type-subhead)}
+.tvbrief p.dim b{color:var(--c-wisp);font-weight:400}
