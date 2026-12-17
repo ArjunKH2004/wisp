@@ -191,12 +191,12 @@ export function view(r, io, R, me) {
 export function broadcast(r, io, R) { for (const p of all(r)) if (io.isOnline(p.id)) io.send(p.id, view(r, io, R, p)); }
 
 /**
- * What the host's TV screen shows. The TV sits where both teams can see it, so it gets no live
- * locations and no glimpses of the wisps, no catch codes, no player ids and no SOS location or feed:
- * only the zone, the clock, who is still glowing, and what has happened.
+ * What the host's big screen shows: the zone, the clock, what has happened, and where everyone is,
+ * live. It is made for an audience, away from the players: anyone who can see it sees every wisp.
+ * It still gets no catch codes, player ids, SOS link, camera or audio, and no safety log.
  */
 export function tvView(r, io, R) {
-  const g = r.game, s = r.settings;
+  const g = r.game, s = r.settings, t = io.now();
   const out = { t: 'tv', serverNow: io.now(), code: r.code, state: r.state,
     settings: { area: s.area, nogo: s.nogo, lenMin: s.lenMin, pingMin: s.pingMin, night: s.night, seekers: s.seekers },
     players: all(r).map(p => ({ name: p.name, role: r.state === 'lobby' ? null : p.role, caught: !!p.caught, quit: !!p.quit,
@@ -206,6 +206,9 @@ export function tvView(r, io, R) {
     released: g.released, log: g.log.slice(0, 10), catches: g.catches.map(c => ({ name: c.name, by: c.by, c: c.c })),
     over: g.over, why: g.why || null, paused: !!r.sos, startedAt: g.startedAt, endedAt: g.endedAt,
     left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length };
+  const sosPid = r.sos && r.sos.state === 'active' ? r.sos.pid : null;
+  out.positions = all(r).map((p, i) => p.loc && { k: i, name: p.name, role: r.state === 'lobby' ? null : p.role, caught: !!p.caught, quit: !!p.quit,
+    lat: p.loc.lat, lng: p.loc.lng, dark: t - p.locAt >= R.darkAfter, sos: p.id === sosPid }).filter(Boolean);
   if (r.sos) out.sos = { name: (r.players[r.sos.pid] || {}).name || '?', state: r.sos.state, how: r.sos.how, since: r.sos.since,
     going: r.sos.going.map(i => (r.players[i] || {}).name).filter(Boolean) };
   return out;
@@ -235,7 +238,8 @@ export function handle(r, io, R, conn, msg) {
     return { joined: pid, changed: true, broadcast: true };
   }
   if (msg.t === 'tv') { // a TV screen linking itself with the code from the host's phone
-    if (!r.host || !r.tvKey) { conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under Big screen.' }); return {}; }
+    if (!r.host) { conn.reply({ t: 'error', closed: true, text: 'There is no open room with that code.' }); return {}; }
+    if (!r.tvKey) { conn.reply({ t: 'error', text: 'Wrong room code or password. Check them on the host’s phone, under Big screen.' }); return {}; }
     if (String(msg.key || '') !== r.tvKey) {
       // Six digits, and five wrong tries throw the code away, so it can't be guessed.
       if (++r.tvFails >= 5) { r.tvKey = null; r.tvFails = 0; }

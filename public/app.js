@@ -462,7 +462,7 @@ function confirmQuit() {
 function showTvLink(key) {
   const url = location.origin + '/tv?room=' + S.code;
   modal(`<h2>Big screen</h2>
-    <p class="small" style="max-width:340px">Open this link on a TV or laptop and type the password. It shows the zone, the clock and every catch, but never where anyone is.</p>
+    <p class="small" style="max-width:340px">Open this link on a TV or laptop and type the password. It shows the zone, the clock, every catch and everyone moving live, for an audience. Keep it out of the players’ sight.</p>
     <div class="tvlink"><span>${esc(url.replace(/^https?:\/\//, ''))}</span></div>
     <div class="small">Password</div><div class="bigcode" id="tvpw">${esc(key)}</div>
     <div class="row" style="width:min(86vw,360px)"><button class="go" id="tvshare" style="flex:1">Share link</button></div>

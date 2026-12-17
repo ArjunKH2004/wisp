@@ -73,7 +73,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   const tvPw = (await host.pg.textContent('#tvpw')).trim(), tvUrl = (await host.pg.textContent('.tvlink')).trim();
   await host.pg.screenshot({ path: OUT + '/tv-link.png' }); await host.pg.click('#mclose');
   console.log('big screen link:', tvUrl.replace(/^[^/]+/, ''), '| password digits:', tvPw.length);
-  const tvCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1 });
+  const tvCtx = await browser.newContext({ viewport: { width: 1920, height: 1080 }, deviceScaleFactor: 1, reducedMotion: process.env.TV_STILL ? 'reduce' : 'no-preference' });
   const tvp = await tvCtx.newPage();
   const tvFrames = [];
   tvp.on('websocket', w => w.on('framereceived', f => { if (typeof f.payload === 'string') tvFrames.push(f.payload); }));
@@ -112,6 +112,15 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   console.log('ping rings on seeker map:', await seeker.pg.evaluate(() => document.querySelectorAll('.ping').length));
   await seeker.pg.screenshot({ path: OUT + '/seeker.png' });
   console.log('TV mid-game:', (await tvp.textContent('#phase')).replace(/\s+/g, ' ').trim(), '| pop-up:', await tvPop()); await tvShot('hunt', 0);
+  console.log('TV map: wisps', await tvp.$$eval('.who.wisp', e => e.length), '| wanderers', await tvp.$$eval('.who.wand', e => e.length));
+  { // a wisp walks; their marker on the TV follows
+    const who = hidersP[2].name;
+    const at = () => tvp.evaluate(n => { const el = [...document.querySelectorAll('.who')].find(e => e.querySelector('.lb').textContent.startsWith(n)); if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }, who);
+    const before = await at();
+    await hidersP[2].ctx.setGeolocation({ latitude: base.lat + 0.0012, longitude: base.lng + 0.0015 }); await sleep(7000);
+    const after = await at();
+    console.log('TV marker follows a walking wisp:', before && after && (before[0] !== after[0] || before[1] !== after[1]) ? 'yes' : 'NO', before, '->', after);
+  }
   // walkie-talkie between hiders
   const t = await hidersP[0].pg.$('#talk'); const tb = await t.boundingBox();
   await hidersP[0].pg.mouse.move(tb.x + 10, tb.y + 10); await hidersP[0].pg.mouse.down(); await sleep(1500); await hidersP[0].pg.mouse.up();
@@ -133,7 +142,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await hidersP[1].pg.bringToFront();
   await hidersP[1].pg.mouse.move(sbb.x + 30, sbb.y + 30); await hidersP[1].pg.mouse.down(); await sleep(2300); await hidersP[1].pg.mouse.up();
   await sleep(5000);
-  console.log('TV during SOS:', (await tvp.textContent('#sos')).replace(/\s+/g, ' ').trim()); await tvShot('sos', 0);
+  console.log('TV during SOS:', (await tvp.textContent('#sos')).replace(/\s+/g, ' ').trim(), '| SOS marker:', await tvp.$$eval('.who.sos', e => e.length)); await tvShot('sos', 0);
   console.log('host SOS panel:', (await host.pg.textContent('#sos')).replace(/\s+/g, ' ').slice(0, 160));
   await seeker.pg.screenshot({ path: OUT + '/sos-seeker.png' });
   await hidersP[1].pg.screenshot({ path: OUT + '/sos-self.png' });
@@ -158,9 +167,9 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await host.pg.waitForSelector('.big', { timeout: 180000 });
   for (const p of P) console.log(p.name, 'end:', (await p.pg.textContent('.big').catch(() => '?')));
   await sleep(1500); console.log('TV at the end:', (await tvp.textContent('#over .big')).trim()); await tvShot('over', 0);
-  { // the TV must never receive anyone's location, glimpses, catch codes or player ids
-    const bad = tvFrames.filter(f => /"(positions|pings|loc|catchCode|id|pid|token|safety|responders)"\s*:/.test(f.replace(/"game":\{"id"/g, '"game":{"gid"')));
-    console.log('TV frames:', tvFrames.length, '| frames with private data (must be 0):', bad.length);
+  { // the TV shows everyone live, but never gets catch codes, player ids, the SOS link or the safety log
+    const bad = tvFrames.filter(f => /"(catchCode|id|pid|token|safety|responders|tvKey)"\s*:/.test(f.replace(/"game":\{"id"/g, '"game":{"gid"')));
+    console.log('TV frames:', tvFrames.length, '| with positions:', tvFrames.filter(f => /"positions":\[\{/.test(f)).length, '| with private data (must be 0):', bad.length);
   }
   await sleep(7000);
   await full(host.pg, OUT + '/end.png');
@@ -175,6 +184,12 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
     console.log('clip from storage:', whole.status, body.length, 'bytes | range', part.status, part.headers.get('content-range'), same ? 'matches' : 'MISMATCH', '| video loads:', vid !== 'error' && vid !== 'timeout');
   }
   console.log('safety log entries:', await host.pg.$$eval('.slog div', e => e.length));
+  // everyone leaves: the big screen says the room is closed
+  console.log('TV before everyone leaves, closed shown:', await tvp.$eval('#closed', e => !e.hidden));
+  for (const p of P) { await p.pg.click('#leave2').catch(e => console.log(p.name, 'could not leave:', e.message.split('\n')[0])); await sleep(400); }
+  await sleep(2500);
+  console.log('TV after everyone left:', await tvp.$eval('#closed', e => e.hidden ? '(not shown)' : e.textContent.replace(/\s+/g, ' ').trim()));
+  await tvp.screenshot({ path: OUT + '/tv-closed.png' });
   console.log('ERRORS', errors);
   await browser.close(); stop();
 })().catch(e => { console.error(e); process.exit(1); });

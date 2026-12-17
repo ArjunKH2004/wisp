@@ -1,7 +1,6 @@
 // WISP big screen: the host's shareable link (/tv?room=CODE) plus a password shows the room on a TV
-// or desktop. It is read-only and, because both teams can see it, the server never sends it anyone's
-// location: the map shows the zone closing in, the panel shows who is still glowing, and big pop-ups
-// mark every catch, zone change and other major moment.
+// or desktop for an audience. It is read-only: the map shows the zone closing in and everyone moving live, the panel
+// shows who is still glowing, and big pop-ups mark every catch, zone change and other major moment.
 (() => {
 'use strict';
 const { LOGO, FLAME, makeMap, drawZones } = window.WISP;
@@ -29,7 +28,7 @@ function setup(msg) {
   tv.innerHTML = `<form class="card" id="f" autocomplete="off">
     <div class="brand">${LOGO(72)}<div><h1>WISP</h1><p class="tag">Stay Unseen.</p></div></div>
     <h2>Show a game on this screen</h2>
-    <p class="dim">The host finds the link and password on their phone, in the room lobby under <b>Big screen</b>. This screen only watches: it never shows where anyone is.</p>
+    <p class="dim">The host finds the link and password on their phone, in the room lobby under <b>Big screen</b>. It's made for an audience: everyone appears on the map, moving live.</p>
     <label for="rc">Room code</label><input id="rc" maxlength="4" value="${esc(room)}" placeholder="ABCD" required>
     <label for="pw">Password</label><input id="pw" inputmode="numeric" maxlength="6" placeholder="6 digits" required ${room ? 'autofocus' : ''}>
     ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
@@ -53,13 +52,14 @@ function connect() {
   sock.onclose = e => {
     if (ws !== sock) return; ws = null;
     if (e.code === 4001) { link = null; store.del(); setup('The host made a new password, so this screen was unlinked.'); return; }
+    if (e.code === 4002) { closedFinal(); return; }
     if (link) { setConn(false); retryT = setTimeout(connect, 2000); }
   };
 }
 function disconnect() { clearTimeout(retryT); if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; } }
 
 function onMsg(m) {
-  if (m.t === 'error') { link = null; store.del(); setup(m.text); return; }
+  if (m.t === 'error') { if (m.closed && (built || (saved && link === saved))) { closedFinal(); return; } link = null; store.del(); setup(m.text); return; }
   if (m.t !== 'tv') return;
   const prev = S; S = m; recvAt = Date.now();
   if (!built) build();
@@ -71,7 +71,7 @@ function onMsg(m) {
 /* ================= layout ================= */
 let built = false, map = null, startMk = null, zoneKey = '', fitKey = '';
 function build() {
-  built = true;
+  built = true; people.clear();
   tv.className = 'live';
   tv.innerHTML = `<div class="stage">
     <div class="mapbox">
@@ -83,6 +83,7 @@ function build() {
       <div id="mini" class="mini" aria-live="polite"></div>
       <div id="zinfo" class="zinfo"></div>
       <div id="conn" class="conn" hidden>Reconnecting…</div>
+      <div id="closed" class="closed" hidden></div>
     </div>
     <aside class="panel" id="panel"></aside>
   </div>`;
@@ -97,6 +98,29 @@ function build() {
   keepAwake();
 }
 const setConn = ok => { const c = $('#conn'); if (c) c.hidden = ok; };
+
+/* ================= room closed ================= */
+// The room is closed when nobody is left in it, or nobody has been connected for a minute.
+// If players come back, the screen picks the game up again by itself.
+const CLOSE_AFTER = 60e3;
+let lastOnline = Date.now();
+function isClosed() {
+  if (!S) return false;
+  if (S.players.some(p => p.online)) { lastOnline = Date.now(); return false; }
+  return !S.players.length || Date.now() - lastOnline >= CLOSE_AFTER;
+}
+const closedCard = (code, final) => `<div class="card"><div class="brand">${LOGO(64)}<div><h1>WISP</h1><p class="tag">Stay Unseen.</p></div></div>
+  <div class="big ended">Room closed</div>
+  <p>${final ? `Room ${esc(code)} has closed.` : `Everyone has left room ${esc(code)}.`}</p>
+  <p class="dim">${final ? 'Start a new room on a phone, then link this screen with its password.' : 'If players come back, the game shows here again.'}</p>
+  <button class="go" id="another">Show another room</button></div>`;
+function closedFinal() {
+  const code = link ? link.room : '';
+  disconnect(); link = null; store.del(); S = null; built = false; map = null;
+  tv.className = 'setup closedpage'; tv.innerHTML = closedCard(code, true);
+  $('#another').onclick = () => setup();
+}
+setInterval(() => { if (S && built) update(); }, 5000);
 
 /* ================= live values ================= */
 const live = () => S && S.game && S.state === 'play' && !S.game.paused;
@@ -123,6 +147,41 @@ function drawMap() {
   }
 }
 
+// Everyone, live: wisps are flames, wanderers moonlight diamonds, the caught grey, an SOS red.
+// Markers glide to each new position rather than jumping.
+const people = new Map();
+function drawPeople() {
+  if (!map) return;
+  const keep = new Set();
+  for (const p of S.positions || []) {
+    const key = p.k + ':' + p.name; keep.add(key);
+    const kind = p.sos ? 'sos' : S.state === 'lobby' ? 'lobby' : p.role === 'seeker' ? (p.quit ? 'gone' : 'wand') : p.caught ? 'gone' : 'wisp';
+    const html = `<div class="lb">${esc(p.name)}${p.dark ? ' · no signal' : ''}</div>${kind === 'wisp' ? `<b class="glow">${flame('lit')}</b>` : '<i></i>'}`;
+    let m = people.get(key);
+    if (!m) {
+      const el = document.createElement('div');
+      m = { el, html: '', cls: '', at: [p.lng, p.lat], mk: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([p.lng, p.lat]).addTo(map) };
+      people.set(key, m);
+    }
+    const cls = 'who ' + kind + (p.dark ? ' dark' : '');
+    if (m.cls !== cls) { m.el.className = cls; m.cls = cls; }
+    if (m.html !== html) { m.el.innerHTML = html; m.html = html; }
+    if (m.to ? m.to[0] !== p.lng || m.to[1] !== p.lat : m.at[0] !== p.lng || m.at[1] !== p.lat) glide(m, [p.lng, p.lat]);
+  }
+  for (const [key, m] of people) if (!keep.has(key)) { m.mk.remove(); people.delete(key); }
+}
+function glide(m, to) {
+  const from = m.mk.getLngLat().toArray(), t0 = performance.now(), dur = reduced ? 0 : 900;
+  m.to = to;
+  const step = now => {
+    if (m.to !== to) return;
+    const k = dur ? Math.min(1, (now - t0) / dur) : 1, e = 1 - Math.pow(1 - k, 3);
+    m.mk.setLngLat([from[0] + (to[0] - from[0]) * e, from[1] + (to[1] - from[1]) * e]);
+    if (k < 1) requestAnimationFrame(step); else { m.at = to; m.to = null; }
+  };
+  requestAnimationFrame(step);
+}
+
 const cache = {};
 function put(id, html) { if (cache[id] === html) return; cache[id] = html; const el = document.getElementById(id); if (el) el.innerHTML = html; }
 
@@ -130,7 +189,11 @@ function update() {
   if (!S || !built) return;
   const g = S.game, st = S.state, c = clock();
   $('#rcode').textContent = 'Room ' + S.code;
+  const cl = $('#closed'), shut = isClosed();
+  if (shut && cl.hidden) { cl.innerHTML = closedCard(S.code, false); $('#another').onclick = () => { link = null; store.del(); setup(); }; clearPops(); }
+  cl.hidden = !shut;
   drawMap();
+  drawPeople();
 
   // phase banner at the top of the map
   let ph = '';
@@ -158,7 +221,7 @@ function update() {
   if (sv) {
     sos.hidden = false; sos.className = 'sos ' + sv.state;
     put('sos', sv.state === 'active'
-      ? `<div class="kick">SOS</div><h2>Game paused for safety</h2><p>${esc(sv.name)} asked for help. ${sv.going.length ? `On the way: ${esc(names(sv.going))}.` : 'Everyone in the room can see where they are on their phones.'}</p>`
+      ? `<div class="kick">SOS</div><h2>Game paused for safety</h2><p>${esc(sv.name)} asked for help. ${sv.going.length ? `On the way: ${esc(names(sv.going))}.` : 'They show in red on the map.'}</p>`
       : `<div class="kick">Resolved</div><h2>${sv.how === 'false' ? 'False alarm' : esc(sv.name) + ' is safe'}</h2><p>Waiting for ${esc(host())} to resume the game.</p>`);
   } else sos.hidden = true;
 
@@ -252,7 +315,7 @@ function events(a, b) {
   for (const p of b.players) { const o = a.players.find(x => x.name === p.name); if (o && !o.quit && p.quit) pop({ kind: 'quit', kick: p.role === 'seeker' ? 'A wanderer turns back' : 'A light fades', title: `${p.name} left the game`, line: '', art: p.role === 'seeker' ? ART.out : ART.catch }); }
   if (!pg.released && g.released) pop({ kind: 'out', kick: 'Head start over', title: 'The wanderers are out', line: 'Catching is open. Stay unseen.', art: ART.out });
   if (!pg.next && g.next) pop({ kind: 'shrink', kick: 'The zone is closing', title: `Down to ${Math.round(g.next.r * 2)} m`, line: `Wisps outside the dashed circle in ${fmt(g.warnEnd - g.clock)} give themselves away.`, art: ART.shrink });
-  else if (pg.next && pg.zone.r !== g.zone.r) pop({ kind: 'closed', kick: 'The zone has closed', title: `${Math.round(g.zone.r * 2)} m across`, line: g.next ? 'And it’s already closing again.' : '', art: ART.closed });
+  else if (pg.next && pg.zone.r !== g.zone.r) pop({ kind: 'zclosed', kick: 'The zone has closed', title: `${Math.round(g.zone.r * 2)} m across`, line: g.next ? 'And it’s already closing again.' : '', art: ART.closed });
   if (g.nextPing > pg.nextPing && g.released) note('A glimpse of every wisp was sent to the wanderers');
   if ((!a.sos && b.sos) || (a.state === 'play' && b.state === 'over')) { clearPops(); return; }
   if (a.sos && a.sos.state === 'active' && b.sos && b.sos.state === 'resolved') note(b.sos.how === 'false' ? 'False alarm. Waiting for the host' : `${b.sos.name} is safe`, 'ok');

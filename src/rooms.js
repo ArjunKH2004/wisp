@@ -224,6 +224,7 @@ export class Room extends DurableObject {
     // Housekeeping: forget empty rooms; delete stored media after 30 days.
     if (r && r.emptySince && t - r.emptySince >= EMPTY_ROOM_MS && !this.anyoneOnline()) {
       this.r = null; await this.ctx.storage.delete('room');
+      for (const ws of this.tvs()) try { ws.close(4002, 'room closed'); } catch (e) {}
     }
     const due = this.media.filter(m => t - m.at >= RETAIN_MS);
     for (const m of due) this.deletePrefix(m.prefix);
