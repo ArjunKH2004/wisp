@@ -6,6 +6,10 @@ const offset = (p, dx, dy) => ({ lat: p.lat + dy / M_LAT, lng: p.lng + dx / mLng
 const circle = (c, r, n = 72) => { const pts = []; for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, p = offset(c, Math.cos(a) * r, Math.sin(a) * r); pts.push([p.lng, p.lat]); } return pts; };
 const FLAME = 'M38 6C40 15 50 21 50 33.5A12 12 0 0 1 26 33.5C26 25 33 22 34 15C35.5 19 37 21 38 6Z';
 // The brand mark is the burning pixel flame (sprite sheet in /sprites, styled by .pxflame).
+// The wordmark: "wisp" with a live flame as the dot of the i (letters in /sprites/wordmark.png, 146x91,
+// drawn by tools/make-sprites.py). Height in CSS px; multiples of 91 keep every pixel square.
+// Add the class "out" to snuff the flame.
+const WORDMARK = (h = 91, cls = '') => `<span class="wordmark ${cls}" style="--h:${h}px" role="img" aria-label="WISP"><span class="wmflame"></span></span>`;
 const LOGO = (size = 44) => `<span class="pxflame logo" style="--s:${size}px" aria-hidden="true"></span>`;
 
 const STYLE = 'https://tiles.openfreemap.org/styles/fiord';
@@ -63,5 +67,5 @@ function drawZones(map, zone, next, nogo) {
   setData(map, 'nogo', fc((nogo || []).map(n => poly([circle(n, n.r, 40)]))));
 }
 
-window.WISP = { M_LAT, mLng, offset, circle, FLAME, LOGO, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+window.WISP = { M_LAT, mLng, offset, circle, FLAME, LOGO, WORDMARK, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();

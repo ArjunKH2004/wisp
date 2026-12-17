@@ -218,3 +218,14 @@ button:active{transform:translateY(3px)}
 .maplibregl-canvas{image-rendering:pixelated}
 .logo{display:block;flex:none;width:calc(var(--s,44px) * .667);height:var(--s,44px);image-rendering:pixelated}
 .brandchip .logo{width:calc(var(--u)*2.2);height:calc(var(--u)*3.3)}
+
+/* ---------- wordmark: "wisp" with the flame as the dot of the i ---------- */
+.wordmark{position:relative;display:inline-block;flex:none;height:var(--h,91px);aspect-ratio:146/91;background:url(/sprites/wordmark.png) 0 0/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(3px 3px 0 rgba(0,0,0,.45))}
+.wmflame{position:absolute;left:23.2877%;top:0;width:21.9178%;height:52.7473%;background:url(/sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:burn .8s steps(8) infinite}
+.wordmark.out .wmflame{background-image:url(/sprites/wisp-snuff.png);animation:snuffit 1.2s .4s steps(7) both}
+@keyframes snuffit{to{background-position:100% 0}}
+.lockup{display:flex;flex-direction:column;align-items:flex-start;gap:6px;margin:var(--s2,8px) 0 var(--s5,24px)}
+.lockup .tag{margin:0 0 0 2px}
+.desktop .lockup,.modal .lockup,#closed .lockup,.closedpage .lockup{align-items:center}
+@media(prefers-reduced-motion:reduce){.wordmark.out .wmflame{background-position:100% 0}}
+.brandchip .wordmark{height:calc(var(--u)*3.6);filter:none}

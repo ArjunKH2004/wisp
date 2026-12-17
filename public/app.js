@@ -140,8 +140,8 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ================= brand ================= */
 // The WISP mark and the night map live in wisp-map.js, shared with the TV screen.
-const { LOGO, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
-const BRAND = size => `<div class="brand">${LOGO(size)}<div><h1>WISP</h1><p class="tag">Stay Unseen.</p></div></div>`;
+const { WORDMARK, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
+const BRAND = (h = 91) => `<div class="lockup">${WORDMARK(h)}<p class="tag">Stay Unseen.</p></div>`;
 
 /* ================= maps (wisp-map.js) ================= */
 // HTML markers, keyed; only touched when something changes
@@ -184,7 +184,7 @@ setInterval(() => { if (screen === 'play') updateGame(); }, 250);
 /* ---------------- home ---------------- */
 function buildHome() {
   app.innerHTML = `<div class="scroll home">
-    ${BRAND(52)}
+    ${BRAND()}
     <p class="lede">Real-world hide and seek after dark. Wisps glow on each other's maps. Wanderers only catch a glimpse of where the wisps were, every few minutes. The zone closes in every time a light goes out.</p>
     <label class="small" for="nm">Your name</label>
     <input id="nm" maxlength="20" autocomplete="nickname" value="${esc(prefs.name)}" placeholder="What should others call you?">
@@ -326,7 +326,8 @@ function updateLobby() {
 /* ---------------- seeker draw reveal ---------------- */
 function showDraw(names) {
   const all = S ? S.players.map(p => p.name) : names;
-  modal(`<div class="small">Drawing wanderers…</div><div class="drawn" id="drawn"></div><div id="dres"></div>`);
+  // The game starts with the lights going out: the wordmark's flame snuffs while the wanderers are drawn.
+  modal(`${WORDMARK(91, 'out')}<div class="small">Lights out. Drawing wanderers…</div><div class="drawn" id="drawn"></div><div id="dres"></div>`);
   let k = 0; const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
   const iv = setInterval(() => {
     const el = $('#drawn'); if (!el) return clearInterval(iv);
@@ -753,7 +754,7 @@ function onPhone() {
 if (!onPhone() && !/[?&]desktop=1\b/.test(location.search)) {
   const url = location.origin + '/';
   const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-  $('#app').innerHTML = `<div class="scroll desktop">${BRAND(52)}
+  $('#app').innerHTML = `<div class="scroll desktop">${BRAND()}
     <div class="card"><h2>Open Wisp on your phone</h2>
     <p class="dim">Wisp is real-world hide and seek. It needs your phone’s GPS, camera and walkie-talkie, so it only runs on mobile.</p>
     <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>

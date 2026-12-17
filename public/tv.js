@@ -3,7 +3,7 @@
 // shows who is still glowing, and big pop-ups mark every catch, zone change and other major moment.
 (() => {
 'use strict';
-const { LOGO, makeMap, drawZones } = window.WISP;
+const { WORDMARK, makeMap, drawZones } = window.WISP;
 const $ = s => document.querySelector(s);
 const tv = $('#tv');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -27,7 +27,7 @@ function setup(msg) {
   const room = fromUrl || (link && link.room) || '';
   tv.className = 'setup';
   tv.innerHTML = `<form class="card" id="f" autocomplete="off">
-    <div class="brand">${LOGO(72)}<div><h1>WISP</h1><p class="tag">Stay Unseen.</p></div></div>
+    <div class="lockup">${WORDMARK(91)}<p class="tag">Stay Unseen.</p></div>
     <h2>Show a game on this screen</h2>
     <p class="dim">The host finds the link and password on their phone, in the room lobby under <b>Big screen</b>. It's made for an audience: everyone appears on the map, moving live.</p>
     <label for="rc">Room code</label><input id="rc" maxlength="4" value="${esc(room)}" placeholder="ABCD" required>
@@ -46,7 +46,7 @@ function setup(msg) {
 
 function connect() {
   clearTimeout(retryT); disconnect();
-  if (!built) { tv.className = 'setup'; tv.innerHTML = `<div class="card"><div class="brand">${LOGO(72)}<div><h1>WISP</h1><p class="tag">Connecting…</p></div></div></div>`; }
+  if (!built) { tv.className = 'setup'; tv.innerHTML = `<div class="card"><div class="lockup">${WORDMARK(91)}<p class="tag">Connecting…</p></div></div>`; }
   const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?room=' + link.room);
   sock.onopen = () => sock.send(JSON.stringify({ t: 'tv', key: link.key }));
   sock.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onMsg(m); };
@@ -77,7 +77,7 @@ function build() {
   tv.innerHTML = `<div class="stage">
     <div class="mapbox">
       <div id="map"></div>
-      <div class="mtop"><div class="chip brandchip">${LOGO(30)}<b>WISP</b><span id="rcode"></span></div><div id="phase" class="phase"></div><button id="fs" class="chip fsb">Full screen</button></div>
+      <div class="mtop"><div class="chip brandchip">${WORDMARK(36)}<span id="rcode"></span></div><div id="phase" class="phase"></div><button id="fs" class="chip fsb">Full screen</button></div>
       <div id="sos" class="sos" hidden></div>
       <div id="over" class="over" hidden></div>
       <div id="pops" class="pops" aria-live="polite"></div>
@@ -110,7 +110,7 @@ function isClosed() {
   if (S.players.some(p => p.online)) { lastOnline = Date.now(); return false; }
   return !S.players.length || Date.now() - lastOnline >= CLOSE_AFTER;
 }
-const closedCard = (code, final) => `<div class="card"><div class="brand">${LOGO(64)}<div><h1>WISP</h1><p class="tag">Stay Unseen.</p></div></div>
+const closedCard = (code, final) => `<div class="card"><div class="lockup">${WORDMARK(91)}<p class="tag">Stay Unseen.</p></div>
   <div class="big ended">Room closed</div>
   <p>${final ? `Room ${esc(code)} has closed.` : `Everyone has left room ${esc(code)}.`}</p>
   <p class="dim">${final ? 'Start a new room on a phone, then link this screen with its password.' : 'If players come back, the game shows here again.'}</p>

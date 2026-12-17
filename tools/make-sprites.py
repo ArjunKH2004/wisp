@@ -6,11 +6,13 @@
 Each sheet is one row of 16x24 frames. CSS steps through them with background-position.
   wisp-flame.png  8 frames, loops   (burning)
   wisp-snuff.png  8 frames, once    (flares, shrinks, goes out, a curl of smoke rises)
-Also the map icons (one image each, or a short strip for sos) and the app icon, public/icon.svg.
+Also the map icons (one image each, or a short strip for sos), the app icon (public/icon.svg) and the
+wordmark (wordmark.png): "wisp" in the display font with the dot of the i left out, because the live
+flame sprite is laid over it as the dot. The script prints where that flame goes; tv.css and style.css use it.
 Needs Pillow. Only the PNGs are served; this script is not part of the site.
 """
-import math, os, sys
-from PIL import Image
+import io, math, os, sys
+from PIL import Image, ImageDraw, ImageFont
 
 W, H, BASE = 16, 24, 22          # frame size; BASE is the row the flame sits on
 N = 8                            # frames per sheet
@@ -178,6 +180,43 @@ def icon_svg(sheet):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" shape-rendering="crispEdges">'
             f'<rect width="{side}" height="{side}" fill="#090F1C"/><rect y="26" width="{side}" height="6" fill="#0E1A26"/>{glow}{"".join(rects)}</svg>\n')
 
+def wordmark():
+    """'wisp' with a dotless i, on a canvas with room above the i for the flame.
+    The font is a 16-unit pixel grid, so size 80 puts each font pixel on 5x5 image pixels; the flame
+    is shown at 2x, so letter pixels are 2.5 times the flame's, as in the design."""
+    from fontTools.ttLib import TTFont
+    here = os.path.dirname(os.path.abspath(__file__))
+    t = TTFont(os.path.join(here, '..', 'public', 'fonts', 'display.woff2')); t.flavor = None
+    buf = io.BytesIO(); t.save(buf); buf.seek(0)
+    font = ImageFont.truetype(buf, 80)
+    def ink(text):
+        im = Image.new('L', (420, 140), 0); d = ImageDraw.Draw(im); d.fontmode = '1'
+        d.text((10, 10), text, font=font, fill=255); return im
+    word, i_only = ink('wisp'), ink('i')
+    xi = int(round(font.getlength('w')))
+    # the i's dot is the topmost blob of the i on its own: everything above the first empty row under the top
+    ib = i_only.getbbox(); rows = [any(i_only.getpixel((x, y)) for x in range(ib[0], ib[2])) for y in range(ib[1], ib[3])]
+    gap = ib[1] + rows.index(False)
+    for y in range(ib[1], gap):
+        for x in range(ib[0], ib[2]):
+            if i_only.getpixel((x, y)): word.putpixel((x + xi, y), 0)
+    stem_top = gap + rows[gap - ib[1]:].index(True)
+    stem = [x for x in range(ib[0], ib[2]) if i_only.getpixel((x, stem_top))]
+    cx = xi + (min(stem) + max(stem) + 1) / 2                    # centre of the i's stem, in word pixels
+    wb = word.getbbox()
+    fw, fh = W * 2, H * 2
+    GAP = 5                                                       # clear space between the flame and the i
+    top_pad = fh - 2 + GAP                                        # flame rows 0..22 (x2), then the gap, then the stem
+    cw, chh = wb[2] - wb[0], (wb[3] - wb[1]) + top_pad - (stem_top - wb[1])
+    cw += cw % 2
+    canvas = Image.new('RGBA', (cw, chh), CLEAR)
+    oy = top_pad - (stem_top - wb[1])                             # where the letters' top lands on the canvas
+    for y in range(wb[1], wb[3]):
+        for x in range(wb[0], wb[2]):
+            if word.getpixel((x, y)): canvas.putpixel((x - wb[0], y - wb[1] + oy), MOON)
+    fx = int(round(cx - wb[0] - fw / 2)); fy = (stem_top - wb[1]) + oy - (BASE + 1) * 2 - GAP
+    return canvas, (fx, fy)
+
 def preview(sheet, path, scale=10, ms=110, loop=True):
     big = sheet.resize((sheet.width * scale, sheet.height * scale), Image.NEAREST)
     bg = Image.new('RGBA', big.size, (9, 15, 28, 255))
@@ -199,6 +238,12 @@ if __name__ == '__main__':
     for name, im in icons().items():
         im.save(os.path.join(root, name + '.png'), optimize=True)
     with open(os.path.join(root, '..', 'icon.svg'), 'w') as f: f.write(icon_svg(sheets['wisp-flame']))
+    wm, (fx, fy) = wordmark(); wm.save(os.path.join(root, 'wordmark.png'), optimize=True)
+    print('wordmark', wm.size, 'flame box: left %.4f%% top %.4f%% width %.4f%% height %.4f%%' % (100 * fx / wm.width, 100 * fy / wm.height, 200 * W / wm.width, 200 * H / wm.height))
+    if len(sys.argv) > 1:
+        demo = wm.copy(); demo.alpha_composite(sheets['wisp-flame'].crop((0, 0, W, H)).resize((W * 2, H * 2), Image.NEAREST), (fx, fy))
+        bg = Image.new('RGBA', demo.size, (30, 30, 30, 255)); bg.alpha_composite(demo)
+        bg.resize((demo.width * 3, demo.height * 3), Image.NEAREST).save(os.path.join(sys.argv[1], 'wordmark.png'))
     if len(sys.argv) > 1:
         os.makedirs(sys.argv[1], exist_ok=True)
         for name, sheet in sheets.items():
