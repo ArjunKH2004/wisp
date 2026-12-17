@@ -133,6 +133,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   console.log('hider lights visible to seeker (must be 0):', leak);
   console.log('hider lights visible to a hider:', await hidersP[0].pg.evaluate(() => document.querySelectorAll('.light').length));
   await sleep(9000); // head start + first ping
+  console.log('wanderers on a wisp map after the head start (must be 0):', await hidersP[0].pg.evaluate(() => document.querySelectorAll('.tri').length));
   console.log('ping rings on seeker map:', await seeker.pg.evaluate(() => document.querySelectorAll('.ping').length));
   await seeker.pg.screenshot({ path: OUT + '/seeker.png' });
   console.log('TV mid-game:', (await tvp.textContent('#phase')).replace(/\s+/g, ' ').trim(), '| pop-up:', await tvPop()); await tvShot('hunt', 0);

@@ -470,7 +470,7 @@ function showDraw(names) {
     const role = S && S.you.role;
     el.textContent = 'Wanderers: ' + names.join(', ');
     $('#dres').innerHTML = `<div class="badge ${role === 'seeker' ? 'seeker' : 'hider'}">You're a ${role === 'seeker' ? 'Wanderer' : 'Wisp'}</div>
-      <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. The wisps have a 5 minute head start, and your first glimpse of where they are comes after that.' : `Leave the start point ★. You have 5 minutes to vanish.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Wanderers can't see you, and you can't see them.`}</p>
+      <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. The wisps have a 5 minute head start, and your first glimpse of where they are comes after that. During the head start the wisps can see where you are.' : `Leave the start point ★. You have 5 minutes to vanish.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Until the head start ends you can see the wanderers live, so you know they’re waiting at the start. After that, they can’t see you and you can’t see them.`}</p>
       <button class="go" id="dgo">${role === 'seeker' ? 'Ready' : 'Drift away'}</button>`;
     $('#dgo').onclick = closeModal;
     vibrate(200); sfx(role === 'seeker' ? 'wander' : 'wisp');
@@ -538,7 +538,8 @@ function updateGame() {
     else if (!myLoc) b = `<div class="banner">${esc(geoErr || 'Waiting for your location…')}</div>`;
     else if (role === 'spectator' && g.mode === 'rescue' && you.role === 'hider' && !you.quit) b = '<div class="banner y">You’ve been caught. Find a wisp still glowing: they can relight you by scanning your code.</div>';
     else if (role === 'spectator') b = you.quit ? '<div class="banner y">You quit this round. You’re spectating, and SOS still works.</div>' : '<div class="banner y">You’ve been caught. Spectating: wisp lights and wisp chat are off.</div>';
-    else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. Wisps are scattering · ${fmt(g.headEnd - c)}</div>`;
+    else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. The wisps can see you until the head start ends · ${fmt(g.headEnd - c)}</div>`;
+    else if (role === 'hider' && c < g.headEnd) { const away = (S.positions || []).filter(p => p.kind === 'seeker' && p.away > 100); b = away.length ? `<div class="banner y">${esc(away.map(p => p.name).join(' and '))} ${away.length > 1 ? 'are' : 'is'} ${away.length > 1 ? 'away from' : Math.round(away[0].away) + ' m from'} the start point ★ during the head start.</div>` : `<div class="banner">Head start: you can see the wanderers waiting at the start ★ for another ${fmt(g.headEnd - c)}. Then they vanish from your map.</div>`; }
     else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Wanderers get your location every 30 s.</div>';
     else if (role === 'hider' && inNogo) b = '<div class="banner">This is a no-go area. Move out of it.</div>';
     else if (role === 'hider' && gpsRough()) b = `<div class="banner y">${gpsText()}</div>`;
@@ -569,7 +570,7 @@ function updateGame() {
   for (const p of S.positions || []) {
     if (p.id === you.id) continue;
     if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? 'dim' : 'wisp') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
-    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : ''), 'wander') + '<div class="tri"></div>', keep);
+    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : role === 'hider' && p.away > 100 ? ` · ${p.away} m from start` : ''), role === 'hider' && p.away > 100 ? 'danger' : 'wander') + '<div class="tri"></div>', keep);
   }
   for (const p of S.pings || []) {
     const age = Math.floor((c - p.c) / 60000);

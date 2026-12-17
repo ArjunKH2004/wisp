@@ -4,6 +4,7 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 
 - Rooms for up to 15 players. The server picks 1–3 Wanderers (seekers) at random, with optional fair rotation, and a rematch keeps the same room.
 - Wanderers get a glimpse of where the Wisps were every few minutes, never their live location.
+- **Fair start:** during the 5-minute head start, wisps see the wanderers live on their map, so they can tell nobody leaves the start point early. A wanderer more than 100 m from the start shows in red, with a warning. When the head start ends, the wanderers vanish from the wisps' maps.
 - Wisps (hiders) see each other as live lights on the map. A light goes out when that wisp is caught.
 - A battle-royale zone shrinks after each catch, and after long stretches with no catch.
 - Each team has a push-to-talk walkie-talkie. Wisps are caught by scanning their QR code.
@@ -110,7 +111,7 @@ On the Workers Free plan you get 100,000 requests per day. Each incoming WebSock
 
 ## Tests
 
-The game rules have fast unit tests (no browser needed): who can see what, rejoining, the how-to-play countdown, catch limits and distance, the still-wisp hint, and each game mode's win.
+The game rules have fast unit tests (no browser needed): who can see what, rejoining, the how-to-play countdown, catch limits and distance, the still-wisp hint, each game mode's win, and the fair start (wanderers visible to wisps only during the head start).
 
 ```bash
 npm test

@@ -287,6 +287,9 @@ export function view(r, io, R, me) {
     if (r.state === 'play') {
       if (me.role === 'hider' && !me.caught) {
         for (const h of hiders(r)) if (h.loc) pos.push({ id: P(h), name: h.name, lat: h.loc.lat, lng: h.loc.lng, kind: 'hider', caught: h.caught, quit: !!h.quit, dark: !fresh(h), partner: h.id === me.partner });
+        // Fair start: during the head start the wisps watch the wanderers live, so they can see nobody leaves the
+        // start point early. The moment the head start ends, the wanderers disappear from the wisps' maps.
+        if (!g.released) for (const k of seekers(r)) if (k.loc && !k.quit) pos.push({ id: P(k), name: k.name, lat: k.loc.lat, lng: k.loc.lng, kind: 'seeker', dark: !fresh(k), away: g.start ? Math.round(distM(k.loc, g.start)) : null });
       } else if (me.role === 'seeker' && !me.quit) {
         for (const k of seekers(r)) if (k.loc) pos.push({ id: P(k), name: k.name, lat: k.loc.lat, lng: k.loc.lng, kind: 'seeker', dark: !fresh(k) });
         out.pings = hiders(r).filter(h => !h.caught && h.ping).map(h => ({ id: P(h), name: h.name, ...h.ping }));

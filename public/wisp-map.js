@@ -56,7 +56,7 @@ const modeOf = s => MODES[s && s.mode] ? s.mode : 'classic';
 function HOWTO(s) {
   const ping = s && s.pingMin ? `every ${s.pingMin} min` : 'every few minutes', m = modeOf(s);
   const cards = [
-    { ico: 'flame', title: 'Wisps hide', text: 'Most of you are wisps, with a 5-minute head start to slip away. Wisps see each other live. You win if one of you is still glowing when time runs out.' },
+    { ico: 'flame', title: 'Wisps hide', text: 'Most of you are wisps, with a 5-minute head start to slip away, watching the wanderers wait at the start. Wisps see each other live. You win if one of you is still glowing when time runs out.' },
     { ico: 'wander', title: 'Wanderers hunt', text: `Wanderers only glimpse where the wisps were, ${ping}. To catch a wisp, scan the QR code on their phone, up close. Stay inside the dashed circle: it closes in.` },
     { ico: 'sos', title: 'Stay safe', text: 'Hold SOS for 2 seconds or tap it 3 times: the game pauses and everyone sees where you are. Stay off roads, water and no-go areas.' },
   ];

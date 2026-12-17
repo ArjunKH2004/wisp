@@ -247,3 +247,20 @@ test('objectives move into a shrinking zone as soon as it starts closing', () =>
     for (const b of g.beacons) if (!b.lit) assert.ok(distM(b, g.next) <= g.next.r - k.R.beaconReach + 1, 'unlit beacon inside the coming zone');
   }
 });
+
+test('fair start: wisps see the wanderers live during the head start only', () => {
+  const k = setup();
+  k.say(k.host, { t: 'start' });
+  k.run(k.r.brief.len + 1000);
+  const [seeker] = role(k, 'seeker'), [wisp] = role(k, 'hider'), P = id => k.r.players[id];
+  const z = k.r.game.zone;
+  k.loc(seeker, z.lat, z.lng); k.loc(wisp, z.lat + 0.002, z.lng);
+  const seen = () => G.view(k.r, k.io, k.R, P(wisp)).positions.filter(p => p.kind === 'seeker');
+  assert.equal(seen().length, 1, 'a wisp sees the wanderer during the head start');
+  assert.ok(!('pid' in seen()[0]) && seen()[0].id !== seeker, 'only the public id');
+  assert.equal(seen()[0].away, 0);
+  assert.equal(G.view(k.r, k.io, k.R, P(seeker)).positions.filter(p => p.kind === 'hider').length, 0, 'the wanderer still sees no wisps');
+  k.run(k.R.headStart + 1000);
+  k.loc(seeker, z.lat, z.lng); k.loc(wisp, z.lat + 0.002, z.lng);
+  assert.equal(seen().length, 0, 'gone once the head start ends');
+});
