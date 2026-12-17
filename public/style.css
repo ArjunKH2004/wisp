@@ -306,3 +306,14 @@ body{background:var(--c-bg)}
 .beacon{position:relative;width:var(--icon-m);height:var(--icon-m);background:url(sprites/beacon.png) center/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}
 .beacon.lit::after{content:"";position:absolute;left:calc(50% - var(--icon-xs));bottom:calc(var(--icon-m) / 2);width:var(--icon-m);height:var(--icon-l);background:url(sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite;filter:var(--glow-wisp)}
 .exitmk{width:var(--icon-l);height:var(--icon-l);background:url(sprites/exit.png) center/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}
+/* results: match summary, awards and the vote for what's next */
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--sp-1);text-align:center}
+.stats b{display:block;font:var(--type-subhead);color:var(--c-wisp)}
+.stats span{font:var(--type-caption);color:var(--c-text-dim)}
+.awards{display:grid;gap:var(--sp-1)}
+.award{display:flex;gap:var(--sp-2);align-items:center;padding:var(--sp-1);background:var(--c-surface);border:var(--px) solid var(--c-wisp-line);clip-path:var(--notch)}
+.award .howico{width:var(--icon-l);height:var(--icon-l)}
+.award b,.award span{display:block}
+.award b{font:var(--type-label);color:var(--c-wisp);text-transform:uppercase;letter-spacing:var(--track-label)}
+.award span{font:var(--type-para);color:var(--c-text)}
+.seg.vote{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}

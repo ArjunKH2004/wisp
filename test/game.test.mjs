@@ -110,7 +110,7 @@ test('a wisp that holds still is reported to the wanderers, without a location',
   const hints = k.sent(seeker, 'hint');
   assert.ok(hints.length >= 1);
   assert.ok(hints.every(m => !('lat' in m)));
-  assert.ok(k.sent(h, 'hint').length === 1, 'the still wisp is told once');
+  assert.ok(k.sent(h, 'hint').filter(m => /been still/.test(m.text)).length === 1, 'the still wisp is told once');
 });
 
 test('the highlight reel doesn’t carry secret ids', () => {
@@ -263,4 +263,160 @@ test('fair start: wisps see the wanderers live during the head start only', () =
   k.run(k.R.headStart + 1000);
   k.loc(seeker, z.lat, z.lng); k.loc(wisp, z.lat + 0.002, z.lng);
   assert.equal(seen().length, 0, 'gone once the head start ends');
+});
+
+/* ---------------- events, abilities, last wisp, awards ---------------- */
+// A started game with the given settings (events and abilities off unless asked for), past the head start.
+function released(patch = {}, opts) {
+  const k = setup(opts);
+  k.say(k.host, { t: 'settings', patch: { events: false, abilities: false, ...patch } });
+  k.say(k.host, { t: 'start' });
+  k.run(k.r.brief.len + 1000);
+  k.run(k.R.headStart + 1000);
+  for (const id of k.ids) k.loc(id, k.r.players[id].loc.lat, k.r.players[id].loc.lng); // fresh fixes
+  return k;
+}
+// keep everyone's location fresh while time passes
+const walk = (k, ms) => { for (let s = 0; s < ms; s += 10e3) { k.run(10e3); for (const id of k.ids) { const p = k.r.players[id]; k.loc(id, p.loc.lat, p.loc.lng); } } };
+const pingsFor = (k, seeker) => G.view(k.r, k.io, k.R, k.r.players[seeker]).pings;
+
+test('events: none early, one at a time, never the same twice running, each announced', () => {
+  const k = released({ events: true });
+  const [seeker] = role(k, 'seeker'), g = k.r.game, seen = [];
+  assert.ok(g.eventAt >= k.R.eventFirst, 'no event in the first 10 minutes');
+  let last = null;
+  for (let i = 0; i < 50 * 6; i++) { walk(k, 10e3); if (g.event && g.event.k !== last) { seen.push(g.event.k); last = g.event.k; } if (!g.event) last = null; if (k.r.state !== 'play') break; }
+  assert.ok(seen.length >= 2, 'events happen: ' + seen);
+  for (let i = 1; i < seen.length; i++) assert.notEqual(seen[i], seen[i - 1]);
+  const hints = k.sent(seeker, 'hint').filter(m => m.kind === 'event');
+  assert.ok(hints.length >= seen.length - 1);
+});
+
+test('events can be switched off by the host', () => {
+  const k = released();
+  walk(k, 50 * 60e3);
+  assert.ok(!k.box.some(([, m]) => m.kind === 'event'));
+});
+
+test('fogfall blurs glimpses; lost signal skips them', () => {
+  const k = released();
+  const [seeker] = role(k, 'seeker'), g = k.r.game;
+  g.event = { k: 'fog', since: g.clock, until: g.clock + 1e9 };
+  walk(k, g.nextPing - g.clock + 1000);
+  const ps = pingsFor(k, seeker);
+  assert.ok(ps.length && ps.every(p => p.fog && p.acc === k.R.fogAcc));
+  g.event = { k: 'lost', since: g.clock, until: g.clock + 1e9 };
+  const before = JSON.stringify(pingsFor(k, seeker)), n = g.glimpses;
+  walk(k, g.pingEvery + 1000);
+  assert.equal(g.glimpses, n, 'no glimpse while the signal is lost');
+  assert.equal(JSON.stringify(pingsFor(k, seeker)), before);
+});
+
+test('moonlight sends an extra glimpse with headings; echo is an old glimpse for the wanderers only', () => {
+  const k = released({ events: true });
+  const [seeker] = role(k, 'seeker'), [h] = role(k, 'hider'), g = k.r.game;
+  for (let i = 0; i < 12; i++) { k.run(10e3); for (const id of k.ids) k.loc(id, k.r.players[id].loc.lat + (id === h ? 2e-4 : 0)); } // h walks north
+  g.eventAt = g.clock; g.eventNext = 'moon';
+  k.run(1000);
+  assert.equal(g.event.k, 'moon');
+  for (let i = 0; i < 4; i++) { k.run(10e3); for (const id of k.ids) k.loc(id, k.r.players[id].loc.lat + (id === h ? 2e-4 : 0)); }
+  const mp = pingsFor(k, seeker).find(p => p.name === k.r.players[h].name);
+  assert.equal(mp.dir, 'north');
+  g.lastEvent = null; g.eventAt = g.clock; g.eventNext = 'echo';
+  walk(k, 1000);
+  assert.equal(g.event.k, 'echo');
+  const echo = pingsFor(k, seeker).find(p => p.echo);
+  assert.ok(echo && echo.c <= g.clock - k.R.echoAge);
+  assert.ok(!JSON.stringify(G.view(k.r, k.io, k.R, k.r.players[h])).includes('"echo":true'), 'wisps don’t get it');
+});
+
+test('every 4th glimpse gives directions, not places', () => {
+  const k = released();
+  const [seeker] = role(k, 'seeker'), g = k.r.game;
+  walk(k, g.nextPing - g.clock + 1000);
+  const first = JSON.stringify(pingsFor(k, seeker));
+  g.glimpses = 3; walk(k, g.pingEvery);
+  assert.equal(JSON.stringify(pingsFor(k, seeker)), first, 'map unchanged');
+  assert.ok(k.sent(seeker, 'hint').some(m => m.kind === 'dir' && /Direction glimpse/.test(m.text)));
+});
+
+test('abilities: drawn for wisps only, private, and checked by the server', () => {
+  const k = setup();
+  k.say(k.host, { t: 'start' }); k.run(k.r.brief.len + 1000);
+  const [h] = role(k, 'hider'), [seeker] = role(k, 'seeker');
+  assert.ok(G.ABILITIES.includes(k.r.players[h].ability.k));
+  assert.equal(k.r.players[seeker].ability, null);
+  assert.equal(G.view(k.r, k.io, k.R, k.r.players[seeker]).you.ability, null);
+  assert.ok(!JSON.stringify(G.view(k.r, k.io, k.R, k.r.players[seeker])).includes('"ability":{'), 'wanderers never see abilities');
+  k.say(h, { t: 'ability' });
+  assert.equal(k.sent(h, 'abilityResult').pop().ok, false, 'not during the head start');
+});
+
+test('veil leaves a wisp out of the next glimpse; afterglow shows an old place', () => {
+  const k = released();
+  const [seeker] = role(k, 'seeker'), [a, b] = role(k, 'hider'), g = k.r.game;
+  const A = k.r.players[a], B = k.r.players[b];
+  A.ability = { k: 'veil', left: 1 }; B.ability = { k: 'afterglow', left: 1 };
+  walk(k, g.nextPing - g.clock + 1000);
+  const old = pingsFor(k, seeker).find(p => p.name === A.name);
+  k.say(a, { t: 'ability' }); assert.equal(A.ability.left, 0);
+  k.say(a, { t: 'ability' }); assert.equal(k.sent(a, 'abilityResult').pop().ok, false, 'no charges left');
+  // B walks 150 m away over a few minutes, then casts afterglow
+  for (let i = 0; i < 18; i++) { k.run(10e3); for (const id of k.ids) k.loc(id, k.r.players[id].loc.lat + (id === b ? 8e-5 : 0)); }
+  k.say(b, { t: 'ability' }); assert.equal(B.ability.left, 0);
+  walk(k, g.nextPing - g.clock + 1000);
+  const ps = pingsFor(k, seeker);
+  assert.deepEqual(ps.find(p => p.name === A.name), old, 'veiled: the old glimpse stays');
+  const bp = ps.find(p => p.name === B.name);
+  assert.ok(distM(bp, B.loc) >= k.R.glowGap, 'afterglow: shown well away from where they are');
+});
+
+test('kindle senses wanderers nearby without giving their position; drifter resets stillness', () => {
+  const k = released();
+  const [seeker] = role(k, 'seeker'), [h] = role(k, 'hider'), H = k.r.players[h];
+  H.ability = { k: 'kindle', left: 2 };
+  k.say(h, { t: 'ability' });
+  const m = k.sent(h, 'abilityResult').pop();
+  assert.ok(m.ok && /1 wanderer within 150 m/.test(m.text) && !('lat' in m));
+  k.loc(seeker, 10.01); k.say(h, { t: 'ability' });
+  assert.match(k.sent(h, 'abilityResult').pop().text, /no wanderers/);
+  H.ability = { k: 'drifter', left: 2 }; H.still = { lat: 1, lng: 1, c: 0, told: false };
+  k.say(h, { t: 'ability' });
+  assert.equal(H.still, null); assert.equal(H.ability.left, 1);
+});
+
+test('last wisp standing: a quiet minute, then a glimpse every 2 minutes (Classic only)', () => {
+  const k = released({}, { players: 3 });
+  const [seeker] = role(k, 'seeker'), [a, b] = role(k, 'hider'), g = k.r.game;
+  k.say(seeker, { t: 'catch', code: k.r.players[a].catchCode });
+  k.run(1000);
+  assert.equal(g.final.name, k.r.players[b].name);
+  assert.equal(g.pingEvery, Math.min(5 * k.R.MIN, k.R.finalPing));
+  assert.ok(g.nextPing >= g.final.quietEnd);
+  assert.ok(k.sent(b, 'hint').some(m => m.kind === 'final' && /last wisp/.test(m.text)));
+  const r2 = released({ mode: 'rescue' }, { players: 3 });
+  const [s2] = role(r2, 'seeker'), [a2] = role(r2, 'hider');
+  r2.say(s2, { t: 'catch', code: r2.r.players[a2].catchCode }); r2.run(1000);
+  assert.equal(r2.r.game.final, null);
+});
+
+test('awards, the match summary and rematch votes', () => {
+  const k = released({}, { players: 3 });
+  const [seeker] = role(k, 'seeker'), [a, b] = role(k, 'hider');
+  for (let i = 0; i < 10; i++) { k.run(5000); k.loc(b, k.r.players[b].loc.lat + 3e-4); }
+  k.loc(a, k.r.players[seeker].loc.lat);
+  k.say(seeker, { t: 'catch', code: k.r.players[a].catchCode });
+  k.say(seeker, { t: 'catch', code: k.r.players[b].catchCode }); // too far: refused
+  k.say(k.host, { t: 'endGame' });
+  const res = k.r.game.results, by = key => res.awards.find(x => x.k === key);
+  assert.deepEqual(by('tracker').names, [k.r.players[seeker].name]);
+  assert.deepEqual(by('survivor').names, [k.r.players[b].name]);
+  assert.deepEqual(by('phantom').names, [k.r.players[b].name]);
+  assert.deepEqual(by('explorer').names, [k.r.players[b].name]);
+  assert.ok(res.summary.dist >= 250 && res.summary.catches === 1 && res.summary.left === 1);
+  k.say(a, { t: 'vote', v: 'same' }); k.say(b, { t: 'vote', v: 'other' }); k.say(a, { t: 'vote', v: 'lobby' });
+  const v = G.view(k.r, k.io, k.R, k.r.players[a]).votes;
+  assert.deepEqual(v, { same: 0, other: 1, lobby: 1, mine: 'lobby' });
+  const json = JSON.stringify(G.view(k.r, k.io, k.R, k.r.players[a]));
+  for (const id of k.ids) assert.ok(!json.includes(id), 'no secret ids in the results');
 });

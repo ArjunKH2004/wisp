@@ -192,6 +192,11 @@ function drawGoals() {
   for (const [key, m] of goals) if (!keep.has(key)) { m.mk.remove(); goals.delete(key); }
 }
 function modeLine(g, c) {
+  const ev = g.event ? `<div class="sec"><div class="lbl">Event</div><p><span class="hi">${esc(g.event.name)}</span>${g.event.k === 'echo' ? '' : ` · <span class="mono">${fmt(g.event.until - c)}</span>`}</p></div>` : '';
+  const fin = g.final ? `<div class="sec"><div class="lbl">Last wisp standing</div><p><span class="hi">${esc(g.final.name)}</span></p></div>` : '';
+  return ev + fin + modeOnly(g, c);
+}
+function modeOnly(g, c) {
   const M = WISP.MODES[g.mode]; if (!M || g.mode === 'classic') return '';
   let v = '';
   if (g.mode === 'beacons' && g.beacons) v = `<span class="hi">${g.beacons.filter(b => b.lit).length}</span> of ${g.beacons.length} beacons lit`;
@@ -291,7 +296,7 @@ function panel(c) {
     put('panel', `<div class="sec join"><div class="lbl">Join on your phone</div><div class="code">${esc(S.code)}</div>
       <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div><p class="dim">${esc(WISP.SHOW_ROOT)} · room code ${esc(S.code)}</p></div>
       <div class="sec"><div class="lbl">In the room · ${P.length}/15</div><div class="roster lobby">${P.map(p => `<div class="pl${p.online ? '' : ' off'}" data-n="${esc(p.name)}"><i></i>${esc(p.name)}${p.host ? '<small>host</small>' : ''}</div>`).join('')}</div></div>
-      <div class="sec"><div class="lbl">This game</div><p>${s.mode && s.mode !== 'classic' ? `<b>${esc(WISP.MODES[s.mode].name)} mode.</b> ${esc(WISP.MODES[s.mode].goal)} ` : ''}${s.seekers} wanderer${s.seekers > 1 ? 's' : ''}, drawn at random · ${s.lenMin} min · a glimpse every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''}</p><p class="dim">Waiting for ${esc(host())} to start.</p></div>`);
+      <div class="sec"><div class="lbl">This game</div><p>${s.mode && s.mode !== 'classic' ? `<b>${esc(WISP.MODES[s.mode].name)} mode.</b> ${esc(WISP.MODES[s.mode].goal)} ` : ''}${s.seekers} wanderer${s.seekers > 1 ? 's' : ''}, drawn at random · ${s.lenMin} min · a glimpse every ${s.pingMin} min${s.events ? ' · events on' : ''}${s.abilities ? ' · wisp abilities' : ''}${s.night ? ' · night mode, wisps in pairs' : ''}</p><p class="dim">Waiting for ${esc(host())} to start.</p></div>`);
     markNew();
     return;
   }
@@ -359,6 +364,9 @@ function events(a, b) {
   if (!pg.released && g.released) pop({ kind: 'out', kick: 'Head start over', title: 'The wanderers are out', line: 'Catching is open. Stay unseen.', art: ART.out });
   if (!pg.next && g.next) pop({ kind: 'shrink', kick: 'The zone is closing', title: `Down to ${Math.round(g.next.r * 2)} m`, line: `Wisps outside the dashed circle in ${fmt(g.warnEnd - g.clock)} give themselves away.`, art: ART.shrink });
   else if (pg.next && pg.zone.r !== g.zone.r) pop({ kind: 'zclosed', kick: 'The zone has closed', title: `${Math.round(g.zone.r * 2)} m across`, line: g.next ? 'And it’s already closing again.' : '', art: ART.closed });
+  if (g.event && (!pg.event || pg.event.k !== g.event.k)) note(`${g.event.name} has begun`);
+  if (pg.event && !g.event && pg.event.k !== 'echo') note(`${pg.event.name} is over`, 'ok');
+  if (!pg.final && g.final) pop({ kind: 'out', kick: 'The endgame', title: `Last wisp standing: ${g.final.name}`, line: 'One light left. The wanderers close in.', art: ART.out }, true);
   if (g.nextPing > pg.nextPing && g.released) note('A glimpse of every wisp was sent to the wanderers');
   if ((!a.sos && b.sos) || (a.state === 'play' && b.state === 'over')) { clearPops(); return; }
   if (a.sos && a.sos.state === 'active' && b.sos && b.sos.state === 'resolved') note(b.sos.how === 'false' ? 'False alarm. Waiting for the host' : `${b.sos.name} is safe`, 'ok');

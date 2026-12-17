@@ -52,6 +52,14 @@ const MODES = {
   rescue: { name: 'Rescue', ico: 'flame', short: 'Or relight 3 caught wisps.', goal: 'A caught wisp isn’t out for good: a wisp still glowing can relight them by scanning their code up close. Three relights and the wisps win.' },
   escape: { name: 'Escape', ico: 'exit', short: 'Or two wisps escape together.', goal: 'Halfway through, an exit opens near the edge of the zone. Two wisps standing at it together for 20 s escape, and the wisps win.' },
 };
+// Wisp abilities (one each, drawn at random) and the events the server can run. Shown on phones and the TV.
+const ABILITY = {
+  veil: { name: 'Veil', text: 'Leave yourself out of the next glimpse.' },
+  drifter: { name: 'Drifter', text: 'Reset your stillness: hold still 3 more minutes before the wanderers are told.' },
+  afterglow: { name: 'Afterglow', text: 'The next glimpse shows a place you were a few minutes ago, not where you are.' },
+  kindle: { name: 'Kindle', text: 'Sense how many wanderers are within 150 m, and how close the nearest is.' },
+};
+const EVENT = { fog: 'Fogfall', echo: 'Echo', moon: 'Moonlight', lost: 'Lost signal', still: 'Stillness' };
 const modeOf = s => MODES[s && s.mode] ? s.mode : 'classic';
 function HOWTO(s) {
   const ping = s && s.pingMin ? `every ${s.pingMin} min` : 'every few minutes', m = modeOf(s);
@@ -86,6 +94,9 @@ function makeMap(el, center, zoom, pixel = 1) {
     add('next', null, { type: 'line', paint: { 'line-color': '#E3F5FF', 'line-width': 1.75, 'line-opacity': 0.85, 'line-dasharray': [3, 2.5] } });
     add('acc', null, { type: 'fill', paint: { 'fill-color': '#E3F5FF', 'fill-opacity': 0.08 } });
     add('acc', null, { type: 'line', k: 'l', paint: { 'line-color': '#E3F5FF', 'line-width': 1, 'line-opacity': 0.4 } });
+    // how sure a glimpse is: a faint cyan circle around it (wider in the fog)
+    add('unc', null, { type: 'fill', paint: { 'fill-color': '#9DEBFA', 'fill-opacity': 0.08 } });
+    add('unc', null, { type: 'line', k: 'l', paint: { 'line-color': '#9DEBFA', 'line-width': 1, 'line-opacity': 0.35, 'line-dasharray': [2, 2] } });
     add('link', null, { type: 'line', paint: { 'line-color': '#E3F5FF', 'line-width': 2, 'line-dasharray': [2, 2] } });
   });
   let ok = false; map.on('load', () => { ok = true; });
@@ -144,5 +155,5 @@ const loadMap = () => window.maplibregl ? Promise.resolve() : Promise.all([need(
 const loadQR = () => window.jsQR ? Promise.resolve() : need('vendor/jsQR.js');
 // How sure your phone is of where you are: a faint circle around your own dot (hidden when it's tight).
 function drawAcc(map, me) { setData(map, 'acc', me && me.acc >= 10 ? fc([poly([circle(me, Math.min(me.acc, 500), 48)])]) : EMPTY); }
-window.WISP = { MODES, modeOf, drawAcc, ROOT, loadMap, loadQR, WS_ROOT, SHOW_ROOT, HOWTO, howCard, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+window.WISP = { MODES, ABILITY, EVENT, modeOf, drawAcc, ROOT, loadMap, loadQR, WS_ROOT, SHOW_ROOT, HOWTO, howCard, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();

@@ -76,7 +76,8 @@ function onMsg(m) {
     case 'draw': pendingDraw = m.seekers; if (screen === 'play' && S.you.role) { showDraw(pendingDraw); pendingDraw = null; } break;
     case 'tvKey': showTvLink(m.key); break;
     case 'catchResult': toast(m.text); if (m.ok) closeModal(); else sfx('error'); break;
-    case 'hint': toast(m.text, 6000); sfx(m.kind === 'beacon' ? 'light' : m.kind === 'exit' ? 'release' : m.kind === 'rescue' ? 'wisp' : 'ping'); break;
+    case 'hint': toast(m.text, 6000); sfx(({ beacon: 'light', exit: 'release', rescue: 'wisp', event: 'warn', eventEnd: 'resume', final: 'release', ability: 'light', moon: 'ping', dir: 'ping' })[m.kind] || 'ping'); if (m.kind === 'final') vibrate([200, 100, 200]); break;
+    case 'abilityResult': toast(m.text, 6000); sfx(m.ok ? 'light' : 'error'); break;
     case 'rescued': toast(`${m.by} relit you! You’re glowing again.`, 6000); vibrate([100, 60, 100]); sfx('light'); break;
     case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); sfx('caught'); break;
     case 'ptt': queueAudio(m.data, m.mime, `${m.from} is talking`); break;
@@ -189,7 +190,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ================= brand ================= */
 // The WISP mark and the night map live in wisp-map.js, shared with the TV screen.
-const { MODES, modeOf, drawAcc, WORDMARK, CREDITS, HOWTO, howCard, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
+const { MODES, ABILITY, modeOf, drawAcc, WORDMARK, CREDITS, HOWTO, howCard, introWisp, EMPTY, makeMap, setData, line, poly, fc, drawZones } = window.WISP;
 const BRAND = (h = 92) => `<div class="lockup">${WORDMARK(h)}<p class="tag">stay unseen</p></div>`;
 
 /* ================= maps (wisp-map.js) ================= */
@@ -392,7 +393,7 @@ function updateLobby() {
   ls.textContent = !myLoc ? (geoErr || 'Waiting for your location…') : gpsWeak() ? gpsText() : noLoc ? 'Greyed-out players are offline or have no location yet.' : '';
   ls.hidden = !ls.textContent;
   // play area controls
-  const key = JSON.stringify([s, host, lob.mode, lob.nogoR, !!myLoc]);
+  const key = JSON.stringify([s, host, lob.mode, lob.nogoR, !!myLoc, S.players.length]); // player count: Start and the wanderer limit depend on it
   if (key !== lob.setKey) {
     lob.setKey = key;
     const a = s.area;
@@ -422,17 +423,22 @@ function updateLobby() {
         <p class="help">${esc(MODES[mode].goal)}${mode === 'classic' ? '' : ' Or survive until time runs out.'}</p></div>
       <div class="r"><span>Wanderers</span><span class="step"><button id="skm" aria-label="Fewer wanderers">−</button><b>${s.seekers}</b><button id="skp" aria-label="More wanderers" ${s.seekers >= maxSk ? 'disabled' : ''}>+</button></span></div>
       <div class="r"><span>Wanderer draw</span><span class="seg"><button id="fr" aria-pressed="${s.fair}">Fair Rotation</button><button id="pr" aria-pressed="${!s.fair}">Pure Random</button></span></div>
+      <div class="r"><span>Events</span><span class="seg"><button id="eOff" aria-pressed="${!s.events}">Off</button><button id="eOn" aria-pressed="${!!s.events}">On</button></span></div>
+      <div class="r"><span>Wisp Abilities</span><span class="seg"><button id="aOff" aria-pressed="${!s.abilities}">Off</button><button id="aOn" aria-pressed="${!!s.abilities}">On</button></span></div>
       <div class="r"><span>Night Mode</span><span class="seg"><button id="nOff" aria-pressed="${!s.night}">Off</button><button id="nOn" aria-pressed="${s.night}">On</button></span></div>
       <div class="r"><span>Game Length</span><span class="step"><button id="lm" aria-label="Shorter">−</button><b>${s.lenMin}</b><button id="lp" aria-label="Longer">+</button></span></div>
       <div class="r"><span>Ping every (min)</span><span class="step"><button id="pm" aria-label="More often">−</button><b>${s.pingMin}</b><button id="pp" aria-label="Less often">+</button></span></div>
       <div class="r"><label for="em">Emergency Number</label><input id="em" class="w-num" type="tel" value="${esc(s.emergency)}"></div>
+      <p class="help">${s.events ? 'Events: now and then fog, moonlight, a lost signal and more change the rules for a minute or two.' : 'Events are off.'} ${s.abilities ? 'Abilities: each wisp gets one trick, drawn at random.' : 'Abilities are off.'}</p>
       ${s.night ? '<p class="help note">Night mode: wisps are paired up and should stay together. Pick a well-lit area.</p>' : ''}`
-      : `<p class="help"><b>${MODES[mode].name} mode.</b> ${esc(MODES[mode].goal)}</p><p class="help">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
+      : `<p class="help"><b>${MODES[mode].name} mode.</b> ${esc(MODES[mode].goal)}</p><p class="help">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.events ? ' · events on' : ''}${s.abilities ? ' · wisp abilities' : ''}${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
     if (host) {
       const P = patch => send({ t: 'settings', patch });
       $('#skm').onclick = () => P({ seekers: s.seekers - 1 }); $('#skp').onclick = () => P({ seekers: s.seekers + 1 });
       document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => P({ mode: b.dataset.mode }));
       $('#fr').onclick = () => P({ fair: true }); $('#pr').onclick = () => P({ fair: false });
+      $('#eOff').onclick = () => P({ events: false }); $('#eOn').onclick = () => P({ events: true });
+      $('#aOff').onclick = () => P({ abilities: false }); $('#aOn').onclick = () => P({ abilities: true });
       $('#nOff').onclick = () => P({ night: false }); $('#nOn').onclick = () => P({ night: true });
       $('#lm').onclick = () => P({ lenMin: s.lenMin - 5 }); $('#lp').onclick = () => P({ lenMin: s.lenMin + 5 });
       $('#pm').onclick = () => P({ pingMin: s.pingMin - 1 }); $('#pp').onclick = () => P({ pingMin: s.pingMin + 1 });
@@ -471,6 +477,7 @@ function showDraw(names) {
     el.textContent = 'Wanderers: ' + names.join(', ');
     $('#dres').innerHTML = `<div class="badge ${role === 'seeker' ? 'seeker' : 'hider'}">You're a ${role === 'seeker' ? 'Wanderer' : 'Wisp'}</div>
       <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. The wisps have a 5 minute head start, and your first glimpse of where they are comes after that. During the head start the wisps can see where you are.' : `Leave the start point ★. You have 5 minutes to vanish.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Until the head start ends you can see the wanderers live, so you know they’re waiting at the start. After that, they can’t see you and you can’t see them.`}</p>
+      ${role === 'hider' && S && S.you.ability ? `<p class="small">Your ability: <b class="note">${ABILITY[S.you.ability.k].name}</b>. ${ABILITY[S.you.ability.k].text} Use it from the game screen once the head start is over.</p>` : ''}
       <button class="go" id="dgo">${role === 'seeker' ? 'Ready' : 'Drift away'}</button>`;
     $('#dgo').onclick = closeModal;
     vibrate(200); sfx(role === 'seeker' ? 'wander' : 'wisp');
@@ -516,12 +523,14 @@ function updateGame() {
   const chips = [`Wisps ${g.left}/${g.total}`];
   if (S.settings.night) chips.push('Night mode');
   if (!g.paused) countdown(g.headEnd - c);
-  chips.push(c < g.headEnd ? `Head start ${fmt(g.headEnd - c)}` : `Next ping ${fmt(g.nextPing - c)}`);
+  chips.push(c < g.headEnd ? `Head start ${fmt(g.headEnd - c)}` : g.event && g.event.k === 'lost' ? 'Signal lost' : `Next ping ${fmt(g.nextPing - c)}`);
   chips.push(`Zone ${Math.round(g.zone.r * 2)} m`);
   if (g.mode === 'beacons' && g.beacons) chips.push(`Beacons ${g.beacons.filter(b => b.lit).length}/${g.beacons.length}`);
   if (g.mode === 'rescue') chips.push(`Relit ${g.rescues}/${g.rescueGoal}`);
   if (g.mode === 'escape') chips.push(g.exit ? `Exit open${g.exit.prog > 0 ? ' · ' + Math.round(g.exit.prog * 100) + '%' : ''}` : `Exit opens in ${fmt(g.exitAt - c)}`);
   let ch = chips.map(x => `<span class="chip">${x}</span>`).join('');
+  if (g.event) ch += `<span class="chip warn">${esc(g.event.name)}${g.event.k === 'echo' ? '' : ' · ' + fmt(g.event.until - c)}</span>`;
+  if (g.final) ch += `<span class="chip warn">Last wisp${c < g.final.quietEnd ? ' · quiet ' + fmt(g.final.quietEnd - c) : ''}</span>`;
   if (gpsWeak()) ch += `<span class="chip warn">${gpsRough() ? 'GPS very weak' : 'Weak GPS'} ±${myLoc.acc} m</span>`;
   if (g.next) ch += `<span class="chip warn">Zone shrinks in ${fmt(g.warnEnd - c)}</span>`;
   else if (c >= g.headEnd) ch += `<span class="chip">No catch → shrink in ${fmt(g.noCatch - (c - g.lastTrig))}</span>`;
@@ -540,6 +549,8 @@ function updateGame() {
     else if (role === 'spectator') b = you.quit ? '<div class="banner y">You quit this round. You’re spectating, and SOS still works.</div>' : '<div class="banner y">You’ve been caught. Spectating: wisp lights and wisp chat are off.</div>';
     else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. The wisps can see you until the head start ends · ${fmt(g.headEnd - c)}</div>`;
     else if (role === 'hider' && c < g.headEnd) { const away = (S.positions || []).filter(p => p.kind === 'seeker' && p.away > 100); b = away.length ? `<div class="banner y">${esc(away.map(p => p.name).join(' and '))} ${away.length > 1 ? 'are' : 'is'} ${away.length > 1 ? 'away from' : Math.round(away[0].away) + ' m from'} the start point ★ during the head start.</div>` : `<div class="banner">Head start: you can see the wanderers waiting at the start ★ for another ${fmt(g.headEnd - c)}. Then they vanish from your map.</div>`; }
+    else if (role === 'hider' && g.final && c < g.final.quietEnd) b = `<div class="banner">You’re the last wisp. Nothing gives you away for ${fmt(g.final.quietEnd - c)}: move!</div>`;
+    else if (role === 'seeker' && g.final) b = `<div class="banner y">Last wisp standing: ${esc(g.final.name)}. ${c < g.final.quietEnd ? `First glimpse in ${fmt(g.nextPing - c)}` : `A glimpse every ${fmt(g.pingEvery)}`} · ${fmt(g.len - c)} left</div>`;
     else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Wanderers get your location every 30 s.</div>';
     else if (role === 'hider' && inNogo) b = '<div class="banner">This is a no-go area. Move out of it.</div>';
     else if (role === 'hider' && gpsRough()) b = `<div class="banner y">${gpsText()}</div>`;
@@ -555,7 +566,9 @@ function updateGame() {
   else if (role === 'spectator' && g.mode === 'rescue' && you.role === 'hider' && you.caught && !you.quit) main = `<button class="go" id="myqr">Show my code to be relit</button>`;
   else if (role === 'seeker') main = c < g.headEnd ? `<button class="go seek" disabled>Catching opens in ${fmt(g.headEnd - c)}</button>` : `<button class="go seek" id="scan">Scan a wisp’s QR code</button>`;
   else main = '<p class="small">You’re out. Watch the zone, and keep your phone on in case someone needs help.</p>';
-  if (main !== gm.mainKey) { gm.mainKey = main; $('#main').innerHTML = main; const q = $('#myqr'); if (q) q.onclick = showMyQr; const sc = $('#scan'); if (sc) sc.onclick = openScanner; const rl = $('#relight'); if (rl) rl.onclick = () => openScanner(true); }
+  const ab = you.ability;
+  if (role === 'hider' && ab && !loud) main += `<button class="ghost full mt-1" id="abil"${ab.left > 0 && !ab.armed && c >= g.headEnd ? '' : ' disabled'}>${ABILITY[ab.k].name} · ${ab.armed ? 'ready for the next glimpse' : ab.left > 0 ? ab.left + ' left' : 'used'}</button>`;
+  if (main !== gm.mainKey) { gm.mainKey = main; $('#main').innerHTML = main; const ae = $('#abil'); if (ae) ae.onclick = () => confirmAbility(); const q = $('#myqr'); if (q) q.onclick = showMyQr; const sc = $('#scan'); if (sc) sc.onclick = openScanner; const rl = $('#relight'); if (rl) rl.onclick = () => openScanner(true); }
   $('#talk').disabled = role === 'spectator' || !!loud;
   $('#sosb').disabled = !!sos;
   const feed = g.log.slice(0, 3).map(l => `<div><span class="t">${fmt(l.c)}</span>${esc(l.text)}</div>`).join('');
@@ -572,10 +585,15 @@ function updateGame() {
     if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? 'dim' : 'wisp') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
     else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : role === 'hider' && p.away > 100 ? ` · ${p.away} m from start` : ''), role === 'hider' && p.away > 100 ? 'danger' : 'wander') + '<div class="tri"></div>', keep);
   }
+  // Glimpses fade as they age (bright, then see-through, then faint), with a circle for how sure each one is.
+  const unc = [];
   for (const p of S.pings || []) {
-    const age = Math.floor((c - p.c) / 60000);
-    mark(map, 'p' + p.id, p, lb(`${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : age < 1 ? 'now' : age + 'm ago'}`, p.pen || p.dark ? 'danger' : 'wisp') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}${age < 1 ? ' new' : ''}" style="opacity:${Math.max(0.4, 1 - age * 0.12).toFixed(2)}"></div>`, keep);
+    const age = Math.floor((c - p.c) / 60000), when = age < 1 ? 'now' : age + 'm ago';
+    const what = p.echo ? `Echo · ${age}m old` : `${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : when}${p.fog ? ' · fog' : ''}${p.dir ? ' · ' + (p.dir === 'still' ? 'holding still' : 'heading ' + p.dir) : ''}${p.acc >= 30 ? ' · ±' + p.acc + ' m' : ''}`;
+    mark(map, 'p' + p.id, p, lb(what, p.pen || p.dark ? 'danger' : p.echo ? 'dim' : 'wisp') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}${age < 1 && !p.echo ? ' new' : ''}" style="opacity:${(p.echo ? 0.5 : Math.max(0.24, 1 - age * 0.16)).toFixed(2)}"></div>`, keep);
+    if (p.acc >= 20 && !p.dark) unc.push(poly([circle(p, Math.min(p.acc, 200), 40)]));
   }
+  setData(map, 'unc', fc(unc));
   for (const bk of g.beacons || []) mark(map, 'b' + bk.id, bk, lb(bk.lit ? 'Beacon · lit' : bk.prog > 0 ? `Beacon · ${Math.round(bk.prog * 100)}%` : 'Beacon', bk.lit ? 'wisp' : 'dim') + `<div class="beacon${bk.lit ? ' lit' : ''}"></div>`, keep);
   if (g.exit) mark(map, 'exit', g.exit, lb(g.exit.prog > 0 ? `Exit · ${Math.round(g.exit.prog * 100)}%` : 'Exit', 'safe') + '<div class="exitmk"></div>', keep);
   if (myLoc) mark(map, 'me', myLoc, lb('You', 'wander') + '<div class="dot medot"></div>', keep);
@@ -598,6 +616,14 @@ function updateGame() {
 let modalCleanup = null;
 function modal(html) { closeModal(); const m = document.createElement('div'); m.className = 'modal'; m.id = 'modal'; m.setAttribute('role', 'dialog'); m.innerHTML = html; document.body.appendChild(m); return m; }
 function closeModal() { if (modalCleanup) { const f = modalCleanup; modalCleanup = null; f(); } const m = $('#modal'); if (m) m.remove(); }
+function confirmAbility() {
+  const ab = S && S.you.ability; if (!ab) return;
+  const a = ABILITY[ab.k];
+  modal(`<h2>${a.name}</h2><p class="dim dialog-w">${a.text}</p><p class="small">${ab.left} charge${ab.left === 1 ? '' : 's'} left.</p>
+    <div class="row"><button class="go fit" id="ayes">Use ${a.name}</button><button class="ghost" id="ano">Not now</button></div>`);
+  $('#ayes').onclick = () => { send({ t: 'ability' }); closeModal(); };
+  $('#ano').onclick = closeModal;
+}
 function confirmQuit() {
   if (!S || !S.game) return;
   const you = S.you, seekersLeft = S.players.filter(p => p.role === 'seeker' && !p.quit).length;
@@ -880,6 +906,8 @@ function buildEnd() {
     <div class="small">Game over · ${fmt(g.clock)} played</div>
     <div class="big ${w === 'hiders' || w === 'seekers' || w === 'sos' ? w : 'ended'}">${head}</div>
     <p class="dim">${g.why ? esc(g.why) + '. ' : ''}${w === 'sos' ? 'The host ended the game after an SOS.' : left.length ? 'Still hidden: ' + left.map(esc).join(', ') : 'Every wisp was found.'}</p>
+    <div id="summary"></div>
+    <div id="awards"></div>
     <div id="safety"></div>
     <h3>Highlight reel</h3><div id="reel"><p class="small">Collecting everyone’s clips…</p></div>
     <h3>Caught, in order</h3>
@@ -890,11 +918,25 @@ function buildEnd() {
   $('#leave2').onclick = confirmLeave;
   loadReel(); setTimeout(loadReel, 6000); setTimeout(loadReel, 15000);
 }
+const AWARD_ICO = { phantom: 'flame', survivor: 'flame', tracker: 'wander', explorer: 'flame', wanderer: 'wander', guardian: 'flame', lightkeeper: 'beacon', escape: 'exit' };
 function updateEnd() {
+  const res = S.game && S.game.results, sm = $('#summary'), aw = $('#awards');
+  if (res && sm && !sm.dataset.k) {
+    sm.dataset.k = '1'; const x = res.summary;
+    sm.innerHTML = `<div class="card stats"><div><b>${fmt(x.played)}</b><span>played</span></div><div><b>${x.catches}</b><span>caught</span></div><div><b>${x.left}/${x.total}</b><span>glowing</span></div><div><b>${x.dist >= 1000 ? (x.dist / 1000).toFixed(1) + ' km' : x.dist + ' m'}</b><span>walked</span></div></div>${x.objectives ? `<p class="small">${esc(x.objectives)}</p>` : ''}`;
+    aw.innerHTML = res.awards.length ? `<h3>Awards</h3><div class="awards">${res.awards.map(a => `<div class="award"><i class="howico ${AWARD_ICO[a.k] || 'flame'}" aria-hidden="true"></i><div><b>${esc(a.title)}</b><span>${esc(a.names.join(', '))}</span><span class="small">${esc(a.why)}</span></div></div>`).join('')}</div>` : '';
+  }
   const sf = $('#safety');
   if (sf) { const h = isHost() && S.safety && S.safety.length ? `<h3>Safety log</h3><div class="slog">${S.safety.map(x => `<div>${new Date(x.at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${esc(x.text)}</div>`).join('')}</div><p class="small">Only the host sees this. SOS recordings are stored privately and deleted after 30 days.</p>` : ''; if (sf.dataset.k !== h) { sf.dataset.k = h; sf.innerHTML = h; } }
   const ag = $('#again');
-  if (ag) { const h = isHost() ? '<button class="go" id="rematch">Rematch in the same room</button>' : '<p class="small">Waiting for the host to start a rematch.</p>'; if (ag.dataset.k !== h) { ag.dataset.k = h; ag.innerHTML = h; const b = $('#rematch'); if (b) b.onclick = () => send({ t: 'rematch' }); } }
+  if (ag) {
+    // Everyone votes on what's next; the host sees the count and still decides.
+    const v = S.votes || { same: 0, other: 0, lobby: 0, mine: null };
+    const opt = (k, t) => `<button data-vote="${k}" aria-pressed="${v.mine === k}">${t}${v[k] ? ' · ' + v[k] : ''}</button>`;
+    const h = `<h3>What next?</h3><div class="seg vote" role="group" aria-label="Vote for what's next">${opt('same', 'Rematch')}${opt('other', 'Other mode')}${opt('lobby', 'Lobby')}</div>`
+      + (isHost() ? '<button class="go mt-2" id="rematch">Set up the next game</button><p class="small">You choose the mode and start the next game there.</p>' : '<p class="small">The host starts the next game.</p>');
+    if (ag.dataset.k !== h) { ag.dataset.k = h; ag.innerHTML = h; const b = $('#rematch'); if (b) b.onclick = () => send({ t: 'rematch' }); document.querySelectorAll('[data-vote]').forEach(x => x.onclick = () => send({ t: 'vote', v: x.dataset.vote })); }
+  }
 }
 async function loadReel() {
   if (!S || !S.game || screen !== 'over') return;

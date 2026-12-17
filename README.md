@@ -16,6 +16,20 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
   - **Rescue:** a caught wisp isn't out for good. A wisp still glowing who finds them can scan their code to relight them. Three relights and the wisps win. Relighting has the same limits as a catch (close by, 5 wrong codes a minute).
   - **Escape:** halfway through, an exit opens near the edge of the zone. Two wisps standing at it together for 20 s escape and win. The exit moves with the zone.
   - Wanderers see beacons and the exit too, so they know where to wait. Lighting, relighting and the exit opening are announced to everyone.
+  - **Last wisp standing (Classic):** when one wisp is left glowing, the endgame starts. Everyone is told who it is. That wisp gets one quiet minute with no glimpse to slip away; after that the wanderers get a glimpse every 2 minutes (or more often, if the room's setting is shorter). Phones and the big screen show it.
+- **Events** (host switch in the lobby, on by default): now and then the server changes the conditions for a while. One at a time, never the same twice in a row, none in the first 10 minutes, at least 6 minutes apart. Every event is announced when it starts and when it ends.
+  - **Fogfall** (90 s): it starts just before a glimpse, which comes out blurred: each spot can be up to 120 m off, with a 150 m circle.
+  - **Lost signal** (90 s): it covers a glimpse, which doesn't come at all.
+  - **Moonlight:** 30 s after it's announced, the wanderers get an extra glimpse of every wisp, with the way each one is heading. Wisps are warned too.
+  - **Echo:** the wanderers get one old glimpse of a wisp (at least 2 minutes out of date, from the server's private trail), marked as an echo with its age. It disappears at the next glimpse.
+  - **Stillness** (3 min): holding still isn't reported.
+- **Wisp abilities** (host switch in the lobby, on by default): each wisp gets one at random, shown on their role screen. Only they can see it, and the server checks every use. Abilities work after the head start and never affect zone penalties.
+  - **Veil** (1 use): you're left out of the next glimpse. The wanderers keep your last one.
+  - **Afterglow** (1 use): the next glimpse shows a place you were at least 2 minutes ago and at least 80 m from where you are. If there's no such place, the charge comes back.
+  - **Drifter** (2 uses): resets your stillness, so you can hold still another 3 minutes before the wanderers are told.
+  - **Kindle** (2 uses): tells you how many wanderers are within 150 m, and whether the nearest is under 60 m. Never where.
+- **Better glimpses:** each glimpse fades as it ages and carries a faint circle for how sure the phone was of its position (wider in fog). Every 4th glimpse gives each wisp's direction over the last minute (or "holding still") instead of a place, and leaves the map as it was.
+- **Results:** a match summary (time played, catches, wisps still glowing, distance everyone walked, the mode's objective) and awards: The Phantom (longest glow), The Survivor (never caught), The Tracker (most catches), The Explorer and The Wanderer (furthest walked, wisp and wanderer), The Guardian (most relights), The Lightkeeper (most beacons) and The Escape Artist. Everyone can vote for a rematch, another mode or the lobby; the host sees the count and sets up the next game. Stats last only for the match.
 - **How to play:** when the host presses Start, every phone (and the big screen) shows three how-to-play cards for 15 seconds, then the roles are drawn. The home screen has a **How to play** button too.
 - **Fair play:** a player's secret id never leaves the server (everyone else sees a separate public id), so nobody can rejoin as someone else. Wrong catch codes are limited to 5 a minute, and a catch only counts when the two phones are close (about 60 m plus GPS accuracy) or a location is missing. A wisp that stays within 25 m for 3 minutes is reported to the wanderers (not where), and that wisp is told.
 - **GPS accuracy:** each phone reports how sure it is of its position. Your own dot has a faint circle showing that, and a **Weak GPS** chip appears above ±30 m. The zone edge forgives up to 30 m of that error, and fixes worse than ±100 m never count against a wisp (zone penalties, glimpses and the still-wisp hint use the last good fix instead).
@@ -111,7 +125,7 @@ On the Workers Free plan you get 100,000 requests per day. Each incoming WebSock
 
 ## Tests
 
-The game rules have fast unit tests (no browser needed): who can see what, rejoining, the how-to-play countdown, catch limits and distance, the still-wisp hint, each game mode's win, and the fair start (wanderers visible to wisps only during the head start).
+The game rules have fast unit tests (no browser needed): who can see what, rejoining, the how-to-play countdown, catch limits and distance, the still-wisp hint, each game mode's win, the fair start (wanderers visible to wisps only during the head start), events (timing, no repeats, fog, lost signal, moonlight, echo, the host switch), direction glimpses, each ability and its limits, last wisp standing, and the awards, summary and votes.
 
 ```bash
 npm test
