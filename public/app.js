@@ -98,6 +98,10 @@ function startGeo() {
   }, e => { geoErr = e.code === 1 ? 'Location permission is off. Allow it in your browser settings.' : 'Can’t get your location yet.'; geoId = e.code === 1 ? null : geoId; update(); },
   { enableHighAccuracy: true, maximumAge: 2000, timeout: 20000 });
 }
+// GPS quality, from the accuracy the phone reports: good (≤30 m), weak, or too rough to judge (>100 m).
+// The server uses the same limits: rough fixes never count against you at the zone edge.
+const gpsWeak = () => myLoc && myLoc.acc > 30, gpsRough = () => myLoc && myLoc.acc > 100;
+const gpsText = () => gpsRough() ? `GPS very weak (±${myLoc.acc} m). Step into the open.` : gpsWeak() ? `Weak GPS (±${myLoc.acc} m)` : '';
 function sendLoc(force) {
   if (!myLoc || !S) return;
   const t = Date.now(), fast = sosSelf();
@@ -184,7 +188,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ================= brand ================= */
 // The WISP mark and the night map live in wisp-map.js, shared with the TV screen.
-const { WORDMARK, CREDITS, HOWTO, howCard, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
+const { drawAcc, WORDMARK, CREDITS, HOWTO, howCard, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
 const BRAND = (h = 92) => `<div class="lockup">${WORDMARK(h)}<p class="tag">stay unseen</p></div>`;
 
 /* ================= maps (wisp-map.js) ================= */
@@ -384,7 +388,7 @@ function updateLobby() {
   $('#pls').innerHTML = S.players.map(p => `<div class="pl${p.host ? ' host' : ''}${p.online && p.hasLoc ? '' : ' away'}" title="${esc(p.name)}${p.host ? ', host' : ''}${p.online ? '' : ', offline'}${p.hasLoc ? '' : ', no location yet'}">${p.host ? '<i class="crown" aria-label="Host"></i>' : '<i class="dot" aria-hidden="true"></i>'}<span>${esc(p.name)}</span></div>`).join('');
   // only speak up about location when something needs doing
   const noLoc = S.players.filter(p => !p.hasLoc).length, ls = $('#locst');
-  ls.textContent = !myLoc ? (geoErr || 'Waiting for your location…') : noLoc ? 'Greyed-out players are offline or have no location yet.' : '';
+  ls.textContent = !myLoc ? (geoErr || 'Waiting for your location…') : gpsWeak() ? gpsText() : noLoc ? 'Greyed-out players are offline or have no location yet.' : '';
   ls.hidden = !ls.textContent;
   // play area controls
   const key = JSON.stringify([s, host, lob.mode, lob.nogoR, !!myLoc]);
@@ -441,6 +445,7 @@ function updateLobby() {
   const keep = new Set();
   if (s.area) mark(map, 'start', s.area, START_MARK, keep);
   if (myLoc) mark(map, 'me', myLoc, lb('You', 'wander') + '<div class="dot medot"></div>', keep);
+  drawAcc(map, myLoc);
   sweep(map, keep);
   if (!lob.fitted && map.loaded && s.area) { lob.fitted = true; fitZone(map, s.area, 20); }
   else if (!lob.fitted && !s.area && myLoc) { lob.fitted = true; map.jumpTo({ center: [myLoc.lng, myLoc.lat], zoom: 15 }); }
@@ -482,6 +487,7 @@ function buildGame() {
     <div id="sos" hidden role="alertdialog" aria-live="assertive"></div>`;
   const z = S.game.zone;
   const map = makeMap($('#map'), z, 15); maps.push(map); gm.map = map;
+  map.on('load', () => { const at = $('#map .maplibregl-ctrl-attrib'); if (at) at.classList.remove('maplibregl-compact-show'); }); // credits stay one tap away, off the map
   map.on('dragstart', () => { gm.userMovedAt = Date.now(); });
   map.on('load', () => { fitZone(map, S.game.zone); });
   $('#rc').onclick = () => { gm.userMovedAt = 0; fitZone(map, S.game.zone); };
@@ -508,13 +514,16 @@ function updateGame() {
   chips.push(c < g.headEnd ? `Head start ${fmt(g.headEnd - c)}` : `Next ping ${fmt(g.nextPing - c)}`);
   chips.push(`Zone ${Math.round(g.zone.r * 2)} m`);
   let ch = chips.map(x => `<span class="chip">${x}</span>`).join('');
+  if (gpsWeak()) ch += `<span class="chip warn">${gpsRough() ? 'GPS very weak' : 'Weak GPS'} ±${myLoc.acc} m</span>`;
   if (g.next) ch += `<span class="chip warn">Zone shrinks in ${fmt(g.warnEnd - c)}</span>`;
   else if (c >= g.headEnd) ch += `<span class="chip">No catch → shrink in ${fmt(g.noCatch - (c - g.lastTrig))}</span>`;
   const chEl = $('#chips'); if (chEl.innerHTML !== ch) chEl.innerHTML = ch;
 
   // banners (one at a time, most important first)
   let b = '';
-  const inZone = myLoc && distM(myLoc, g.zone) <= g.zone.r, inNogo = myLoc && S.settings.nogo.some(n => distM(myLoc, n) < n.r);
+  // same forgiveness as the server: up to 30 m of the phone's own GPS error at the edge, and no verdict on a rough fix
+  const slack = myLoc ? Math.min(myLoc.acc, 30) : 0;
+  const inZone = myLoc && (gpsRough() || distM(myLoc, g.zone) <= g.zone.r + slack), inNogo = myLoc && S.settings.nogo.some(n => distM(myLoc, n) < n.r);
   if (!loud) {
     if (isHost() && S.checks && S.checks.length) { const k = S.checks[0]; b = `<div class="banner y">${esc(k.name)}'s phone has had no signal for 3 min. Check on them.<br><button data-chk="${esc(k.id)}">${esc(k.name)} is OK</button></div>`; }
     else if (!online()) b = '<div class="banner">Reconnecting to the game server…</div>';
@@ -523,6 +532,7 @@ function updateGame() {
     else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. Wisps are scattering · ${fmt(g.headEnd - c)}</div>`;
     else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Wanderers get your location every 30 s.</div>';
     else if (role === 'hider' && inNogo) b = '<div class="banner">This is a no-go area. Move out of it.</div>';
+    else if (role === 'hider' && gpsRough()) b = `<div class="banner y">${gpsText()}</div>`;
     else if (role === 'hider' && g.next && distM(myLoc, g.next) > g.next.r) b = `<div class="banner y">Move inside the dashed circle before ${fmt(g.warnEnd - c)}</div>`;
   }
   if (b !== gm.banKey) { gm.banKey = b; $('#ban').innerHTML = b; const k = $('[data-chk]'); if (k) k.onclick = () => send({ t: 'checkOk', pid: k.dataset.chk }); }
@@ -555,6 +565,7 @@ function updateGame() {
     mark(map, 'p' + p.id, p, lb(`${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : age < 1 ? 'now' : age + 'm ago'}`, p.pen || p.dark ? 'danger' : 'wisp') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}${age < 1 ? ' new' : ''}" style="opacity:${Math.max(0.4, 1 - age * 0.12).toFixed(2)}"></div>`, keep);
   }
   if (myLoc) mark(map, 'me', myLoc, lb('You', 'wander') + '<div class="dot medot"></div>', keep);
+  drawAcc(map, myLoc);
   if (sos && sos.state === 'active') {
     if (sos.loc && sos.pid !== you.id) mark(map, 'sos', sos.loc, lb('SOS · ' + sos.name, 'danger') + '<div class="sosd"></div>', keep);
     (sos.responders || []).forEach((p, i) => mark(map, 'r' + i, p, lb(p.name, 'safe') + '<div class="resp"></div>', keep));

@@ -27,6 +27,8 @@ export function makeRules(scale = 1) {
     briefing: Math.max(15e3 * scale, 4e3), // how-to-play cards everyone sees after Start, before roles are drawn
     stillAfter: 3 * MIN,    // a wisp that stays put this long is reported to the wanderers (no location given)
     stillRadius: 25,        // metres: moving less than this counts as staying put
+    edgeSlack: 30,          // metres of GPS error forgiven at the zone edge (up to the phone's own accuracy)
+    roughFix: 100,          // fixes worse than this many metres don't count for penalties, glimpses or the still hint
     catchTries: 5,          // wrong catch codes allowed per minute, so codes can't be guessed
     catchReach: 60,         // metres; plus both phones' GPS accuracy (each capped at 100 m)
   };
@@ -57,6 +59,8 @@ const all = r => Object.values(r.players);
 const hiders = r => all(r).filter(p => p.role === 'hider');
 const seekers = r => all(r).filter(p => p.role === 'seeker');
 const activeSeekers = r => seekers(r).filter(p => !p.quit);
+// The last fix good enough to judge someone by (accuracy within R.roughFix), if it's still fresh.
+const goodFix = (p, t, R) => p.good && t - p.good.at < R.darkAfter ? p.good : null;
 const inNogo = (r, pt) => r.settings.nogo.some(n => distM(pt, n) < n.r);
 function log(r, text) { if (r.game) { r.game.log.unshift({ c: r.game.clock, text }); r.game.log.length = Math.min(r.game.log.length, 20); } }
 function slog(r, io, text) { r.safety.push({ at: io.now(), text }); }
@@ -141,16 +145,17 @@ export function tick(r, io, R) {
   const z = g.zone, live = hiders(r).filter(h => !h.caught);
   if (g.clock >= g.nextPing) {
     for (const h of live) {
-      const dark = !h.loc || t - h.locAt > R.darkAfter;
-      h.ping = dark ? (h.ping ? { ...h.ping, dark: true } : null) : { lat: h.loc.lat, lng: h.loc.lng, c: g.clock };
+      const dark = !h.loc || t - h.locAt > R.darkAfter, at = goodFix(h, t, R) || h.loc;
+      h.ping = dark ? (h.ping ? { ...h.ping, dark: true } : null) : { lat: at.lat, lng: at.lng, c: g.clock };
     }
     g.nextPing += g.pingEvery; log(r, 'Glimpse of every wisp sent to the wanderers');
   }
   // Something for the wanderers between glimpses: they hear when a wisp has stayed put for a while (not where),
   // and that wisp is told, so hiding in one spot all game isn't the best plan.
   if (g.released) for (const h of live) {
-    if (h.quit || !h.loc || t - h.locAt >= R.darkAfter) continue;
-    if (!h.still || distM(h.loc, h.still) > R.stillRadius) { h.still = { lat: h.loc.lat, lng: h.loc.lng, c: g.clock, told: false }; continue; }
+    const at = goodFix(h, t, R);
+    if (h.quit || !at) continue;
+    if (!h.still || distM(at, h.still) > R.stillRadius) { h.still = { lat: at.lat, lng: at.lng, c: g.clock, told: false }; continue; }
     if (!h.still.told && g.clock - h.still.c >= R.stillAfter) {
       h.still.told = true; const mins = Math.round(R.stillAfter / R.MIN);
       for (const k of seekers(r)) if (!k.quit) io.send(k.id, { t: 'hint', text: `A wisp hasn’t moved for ${mins} minutes. They’re holding still somewhere.` });
@@ -158,8 +163,10 @@ export function tick(r, io, R) {
     }
   }
   if (g.released) for (const h of live) {
-    if (h.loc && t - h.locAt < R.darkAfter && distM(h.loc, z) > z.r && g.clock - h.lastPen >= R.penaltyPing) {
-      h.ping = { lat: h.loc.lat, lng: h.loc.lng, c: g.clock, pen: true }; h.lastPen = g.clock;
+    // Outside the zone gives you away, but only on a good fix, and with the phone's GPS error forgiven at the edge.
+    const at = goodFix(h, t, R);
+    if (at && distM(at, z) > z.r + Math.min(at.acc, R.edgeSlack) && g.clock - h.lastPen >= R.penaltyPing) {
+      h.ping = { lat: at.lat, lng: at.lng, c: g.clock, pen: true }; h.lastPen = g.clock;
     }
   }
   if (g.next && g.clock >= g.warnEnd) {
@@ -291,6 +298,7 @@ export function handle(r, io, R, conn, msg) {
       if (!isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return {};
       const first = !p.loc;
       p.loc = { lat, lng }; p.acc = Math.min(+msg.acc || 0, 9999); p.locAt = t;
+      if (p.acc <= R.roughFix) p.good = { lat, lng, acc: p.acc, at: t };
       // A new room starts where the host is: their first location becomes the start point (centre of the first circle).
       if (isHost && r.state === 'lobby' && !r.settings.area) { r.settings.area = { lat, lng, r: r.settings.night ? 300 : 450 }; return changed; }
       // Lobby lists who has location; everything else is sent with the next tick.

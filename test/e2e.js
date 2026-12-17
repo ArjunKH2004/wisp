@@ -141,7 +141,9 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
     const who = hidersP[2].name;
     const at = () => tvp.evaluate(n => { const el = [...document.querySelectorAll('.who')].find(e => e.querySelector('.lb').textContent.startsWith(n)); if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.x), Math.round(r.y)]; }, who);
     const before = await at();
-    await hidersP[2].ctx.setGeolocation({ latitude: base.lat + 0.0012, longitude: base.lng + 0.0015 }); await sleep(7000);
+    await hidersP[2].ctx.setGeolocation({ latitude: base.lat + 0.0012, longitude: base.lng + 0.0015, accuracy: 45 }); await sleep(7000);
+    console.log('weak GPS on that wisp:', await hidersP[2].pg.$eval('#chips', e => e.textContent.match(/(Weak GPS|GPS very weak)[^A-Z]*/)?.[0] || '(no warning)'));
+    await hidersP[2].pg.screenshot({ path: OUT + '/weak-gps.png' });
     const after = await at();
     console.log('TV marker follows a walking wisp:', before && after && (before[0] !== after[0] || before[1] !== after[1]) ? 'yes' : 'NO', before, '->', after);
   }

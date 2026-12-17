@@ -119,3 +119,30 @@ test('the highlight reel doesn’t carry secret ids', () => {
   assert.equal(out[0].pid, undefined);
   assert.equal(out[0].name, 'P0');
 });
+
+// A point `m` metres north of the zone's centre (1° of latitude is about 110.5 km).
+const north = (z, m) => z.lat + m / 110540;
+
+test('the zone edge forgives the phone’s GPS error, up to 30 m', () => {
+  const k = started();
+  k.run(k.R.headStart + 1000);
+  const [h] = role(k, 'hider'), z = k.r.game.zone;
+  const pen = () => !!(k.r.players[h].ping && k.r.players[h].ping.pen);
+  k.loc(h, north(z, z.r + 20), z.lng, 25); k.run(2000);
+  assert.equal(pen(), false, '20 m out with ±25 m GPS: not given away');
+  k.loc(h, north(z, z.r + 60), z.lng, 10); k.run(2000);
+  assert.equal(pen(), true, '60 m out with ±10 m GPS: given away');
+});
+
+test('a rough fix (worse than 100 m) never counts against a wisp', () => {
+  const k = started();
+  k.run(k.R.headStart + 1000);
+  const [h] = role(k, 'hider'), z = k.r.game.zone;
+  k.run(k.r.game.nextPing - k.r.game.clock - 5000); // just before the next glimpse
+  k.loc(h, z.lat, z.lng, 8); // a good fix in the middle
+  k.loc(h, north(z, z.r + 400), z.lng, 350); k.run(2000); // then a wild one, far outside
+  assert.ok(!(k.r.players[h].ping && k.r.players[h].ping.pen), 'no penalty from a rough fix');
+  k.run(5000); // the glimpse
+  const p = k.r.players[h].ping;
+  assert.ok(p && Math.abs(p.lat - z.lat) < 1e-9, 'the glimpse shows the last good fix');
+});

@@ -74,6 +74,8 @@ function makeMap(el, center, zoom, pixel = 1) {
     add('zone', null, { type: 'line', k: 'g', paint: { 'line-color': '#9DEBFA', 'line-width': 10, 'line-opacity': 0.16, 'line-blur': 6 } });
     add('zone', null, { type: 'line', paint: { 'line-color': '#9DEBFA', 'line-width': 2 } });
     add('next', null, { type: 'line', paint: { 'line-color': '#E3F5FF', 'line-width': 1.75, 'line-opacity': 0.85, 'line-dasharray': [3, 2.5] } });
+    add('acc', null, { type: 'fill', paint: { 'fill-color': '#E3F5FF', 'fill-opacity': 0.08 } });
+    add('acc', null, { type: 'line', k: 'l', paint: { 'line-color': '#E3F5FF', 'line-width': 1, 'line-opacity': 0.4 } });
     add('link', null, { type: 'line', paint: { 'line-color': '#E3F5FF', 'line-width': 2, 'line-dasharray': [2, 2] } });
   });
   let ok = false; map.on('load', () => { ok = true; });
@@ -130,5 +132,7 @@ function need(src) {
 }
 const loadMap = () => window.maplibregl ? Promise.resolve() : Promise.all([need('vendor/maplibre-gl.css'), need('vendor/maplibre-gl.js')]);
 const loadQR = () => window.jsQR ? Promise.resolve() : need('vendor/jsQR.js');
-window.WISP = { ROOT, loadMap, loadQR, WS_ROOT, SHOW_ROOT, HOWTO, howCard, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+// How sure your phone is of where you are: a faint circle around your own dot (hidden when it's tight).
+function drawAcc(map, me) { setData(map, 'acc', me && me.acc >= 10 ? fc([poly([circle(me, Math.min(me.acc, 500), 48)])]) : EMPTY); }
+window.WISP = { drawAcc, ROOT, loadMap, loadQR, WS_ROOT, SHOW_ROOT, HOWTO, howCard, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();
