@@ -294,3 +294,15 @@ body{background:var(--c-bg)}
 .osos .btn{min-height:var(--h-md)}
 .osos p.dim{color:var(--c-text)}
 .osos .small{font:var(--type-para);color:var(--c-text)}
+
+/* game mode picker: its own block at the top of Game settings (four options don't fit beside a label) */
+.modepick{display:flex;flex-direction:column;gap:var(--px2);padding-bottom:var(--sp-1);border-bottom:var(--px) solid var(--c-border-soft)}
+.modepick>span:first-child{font:var(--type-body);color:var(--c-text)}
+.modepick .seg{display:grid;grid-template-columns:repeat(4,minmax(0,1fr))}
+.modepick .seg button{padding:0 var(--px2)}
+.modepick .help{margin:0}
+
+/* game-mode markers: beacons (a brazier, with a flame once lit) and the exit gate */
+.beacon{position:relative;width:var(--icon-m);height:var(--icon-m);background:url(sprites/beacon.png) center/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}
+.beacon.lit::after{content:"";position:absolute;left:calc(50% - var(--icon-xs));bottom:calc(var(--icon-m) / 2);width:var(--icon-m);height:var(--icon-l);background:url(sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite;filter:var(--glow-wisp)}
+.exitmk{width:var(--icon-l);height:var(--icon-l);background:url(sprites/exit.png) center/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}

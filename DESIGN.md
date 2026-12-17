@@ -163,6 +163,7 @@ The TV swaps in bigger space, size and icon values at 800px and 1400px of height
 - The snuff sequence (8 frames).
 - Markers: `wander`, `you`, `ping`, `ping-red`, `sos`, `resp`, `dot`, `start`, `caught`.
 - Lobby: `crown` (the host), `leave` and `invite` icons (`.ico`).
+- Game modes: `beacon` (a brazier; `.beacon.lit` adds the flame) and `exit` (a gate), as map markers and `.howico` icons.
 
 **Utilities.**
 

@@ -175,6 +175,18 @@ def icons():
             for x, ch in enumerate(row):
                 if ch == '#': im.putpixel((x, y), INNER)
         out[name] = im
+    # game modes: a beacon (an unlit brazier, moonlight) and the exit (a gate with an arrow, mint)
+    for name, col, rows in (
+        ('beacon', MOON, ["............", "............", "............", "............", "#..........#", "############",
+                          ".##########.", "..########..", "....####....", ".....##.....", "....####....", "..########.."]),
+        ('exit', HOT, ["..########..", ".##......##.", "##........##", "#..........#", "#.....#....#", "#.....##...#",
+                       "#.#######..#", "#.....##...#", "#.....#....#", "#..........#", "#..........#", "############"]),
+    ):
+        im = Image.new('RGBA', (len(rows[0]), len(rows)), CLEAR)
+        for y, row in enumerate(rows):
+            for x, ch in enumerate(row):
+                if ch == '#': im.putpixel((x, y), col)
+        out[name] = im
     # every sprite has even width and height (DESIGN.md): pad odd ones with a clear row/column
     for k, im in out.items():
         if im.width % 2 or im.height % 2:

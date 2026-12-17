@@ -173,6 +173,31 @@ function drawPeople() {
     if (m.to ? m.to[0] !== p.lng || m.to[1] !== p.lat : m.at[0] !== p.lng || m.at[1] !== p.lat) glide(m, [p.lng, p.lat]);
   }
   for (const [key, m] of people) if (!keep.has(key)) { m.mk.remove(); people.delete(key); }
+  drawGoals();
+}
+// Game-mode objectives: beacons and the exit sit still, so they are plain markers.
+const goals = new Map();
+function drawGoals() {
+  const g = S.game, keep = new Set(), pct = v => Math.round(v * 100) + '%';
+  const put1 = (key, at, html, cls) => {
+    keep.add(key); let m = goals.get(key);
+    if (!m) { const el = document.createElement('div'); m = { el, html: '', mk: new maplibregl.Marker({ element: el, anchor: 'bottom' }).setLngLat([at.lng, at.lat]).addTo(map) }; goals.set(key, m); }
+    m.mk.setLngLat([at.lng, at.lat]); m.el.className = 'goal ' + cls;
+    if (m.html !== html) { m.el.innerHTML = html; m.html = html; }
+  };
+  if (g && S.state !== 'lobby') {
+    for (const b of g.beacons || []) put1('b' + b.id, b, `<div class="lb">${b.lit ? 'Lit' : b.prog > 0 ? 'Beacon ' + pct(b.prog) : 'Beacon'}</div><i></i>`, 'beacon' + (b.lit ? ' lit' : ''));
+    if (g.exit) put1('exit', g.exit, `<div class="lb">${g.exit.prog > 0 ? 'Exit ' + pct(g.exit.prog) : 'Exit'}</div><i></i>`, 'exit');
+  }
+  for (const [key, m] of goals) if (!keep.has(key)) { m.mk.remove(); goals.delete(key); }
+}
+function modeLine(g, c) {
+  const M = WISP.MODES[g.mode]; if (!M || g.mode === 'classic') return '';
+  let v = '';
+  if (g.mode === 'beacons' && g.beacons) v = `<span class="hi">${g.beacons.filter(b => b.lit).length}</span> of ${g.beacons.length} beacons lit`;
+  if (g.mode === 'rescue') v = `<span class="hi">${g.rescues}</span> of ${g.rescueGoal} wisps relit`;
+  if (g.mode === 'escape') v = g.exit ? `The exit is open${g.exit.prog > 0 ? ' · <span class="hi">' + Math.round(g.exit.prog * 100) + '%</span>' : ''}` : `The exit opens in <span class="mono">${fmt(g.exitAt - c)}</span>`;
+  return `<div class="sec"><div class="lbl">${esc(M.name)} mode</div><p>${v}</p></div>`;
 }
 function glide(m, to) {
   const from = m.mk.getLngLat().toArray(), t0 = performance.now(), dur = reduced ? 0 : 900;
@@ -266,7 +291,7 @@ function panel(c) {
     put('panel', `<div class="sec join"><div class="lbl">Join on your phone</div><div class="code">${esc(S.code)}</div>
       <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div><p class="dim">${esc(WISP.SHOW_ROOT)} · room code ${esc(S.code)}</p></div>
       <div class="sec"><div class="lbl">In the room · ${P.length}/15</div><div class="roster lobby">${P.map(p => `<div class="pl${p.online ? '' : ' off'}" data-n="${esc(p.name)}"><i></i>${esc(p.name)}${p.host ? '<small>host</small>' : ''}</div>`).join('')}</div></div>
-      <div class="sec"><div class="lbl">This game</div><p>${s.seekers} wanderer${s.seekers > 1 ? 's' : ''}, drawn at random · ${s.lenMin} min · a glimpse every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''}</p><p class="dim">Waiting for ${esc(host())} to start.</p></div>`);
+      <div class="sec"><div class="lbl">This game</div><p>${s.mode && s.mode !== 'classic' ? `<b>${esc(WISP.MODES[s.mode].name)} mode.</b> ${esc(WISP.MODES[s.mode].goal)} ` : ''}${s.seekers} wanderer${s.seekers > 1 ? 's' : ''}, drawn at random · ${s.lenMin} min · a glimpse every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''}</p><p class="dim">Waiting for ${esc(host())} to start.</p></div>`);
     markNew();
     return;
   }
@@ -275,7 +300,7 @@ function panel(c) {
   const marks = g.catches.map(k => `<i style="left:${(k.c / g.len * 100).toFixed(2)}%" title="${esc(k.name)}"></i>`).join('');
   put('panel', `<div class="sec clock"><div class="lbl">${st === 'over' ? 'Final time' : g.paused ? 'Paused' : 'Time left'}</div><div class="time mono" id="tl"></div>
       <div class="bar"><span id="tbar"></span><b style="left:${(g.headEnd / g.len * 100).toFixed(2)}%"></b>${marks}</div></div>
-    <div class="sec"><div class="lbl">Wisps · <span class="hi">${g.left}</span> of ${g.total} glowing</div>
+    ${modeLine(g, c)}<div class="sec"><div class="lbl">Wisps · <span class="hi">${g.left}</span> of ${g.total} glowing</div>
       <div class="roster wisps">${wisps.map(p => `<div class="w${p.caught ? ' out' : ''}" data-n="${esc(p.name)}">${flame(p.caught ? 'dead' : 'lit')}<span>${esc(p.name)}</span>${p.quit ? '<small>quit</small>' : p.caught ? '<small>caught</small>' : ''}</div>`).join('')}</div></div>
     <div class="sec"><div class="lbl">Wanderers</div><div class="roster wand">${wand.map(p => `<div class="k${p.quit ? ' out' : ''}"><i></i><span>${esc(p.name)}</span>${p.quit ? '<small>quit</small>' : ''}</div>`).join('')}</div></div>
     <div class="sec feed"><div class="lbl">What's happened</div>${g.log.slice(0, 7).map(l => `<div><span class="mono">${fmt(l.c)}</span>${esc(l.text)}</div>`).join('')}</div>`);

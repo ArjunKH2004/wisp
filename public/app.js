@@ -76,7 +76,8 @@ function onMsg(m) {
     case 'draw': pendingDraw = m.seekers; if (screen === 'play' && S.you.role) { showDraw(pendingDraw); pendingDraw = null; } break;
     case 'tvKey': showTvLink(m.key); break;
     case 'catchResult': toast(m.text); if (m.ok) closeModal(); else sfx('error'); break;
-    case 'hint': toast(m.text, 6000); sfx('ping'); break;
+    case 'hint': toast(m.text, 6000); sfx(m.kind === 'beacon' ? 'light' : m.kind === 'exit' ? 'release' : m.kind === 'rescue' ? 'wisp' : 'ping'); break;
+    case 'rescued': toast(`${m.by} relit you! You’re glowing again.`, 6000); vibrate([100, 60, 100]); sfx('light'); break;
     case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); sfx('caught'); break;
     case 'ptt': queueAudio(m.data, m.mime, `${m.from} is talking`); break;
     case 'sosAlarm': startAlarm(m.name); break;
@@ -188,7 +189,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ================= brand ================= */
 // The WISP mark and the night map live in wisp-map.js, shared with the TV screen.
-const { drawAcc, WORDMARK, CREDITS, HOWTO, howCard, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
+const { MODES, modeOf, drawAcc, WORDMARK, CREDITS, HOWTO, howCard, introWisp, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
 const BRAND = (h = 92) => `<div class="lockup">${WORDMARK(h)}<p class="tag">stay unseen</p></div>`;
 
 /* ================= maps (wisp-map.js) ================= */
@@ -415,7 +416,10 @@ function updateLobby() {
     }
     // game settings
     const maxSk = Math.max(1, Math.min(3, S.players.length - 2));
+    const mode = modeOf(s);
     $('#gs').innerHTML = host ? `
+      <div class="modepick"><span>Game Mode</span><span class="seg" role="group" aria-label="Game mode">${Object.keys(MODES).map(k => `<button data-mode="${k}" aria-pressed="${k === mode}">${MODES[k].name}</button>`).join('')}</span>
+        <p class="help">${esc(MODES[mode].goal)}${mode === 'classic' ? '' : ' Or survive until time runs out.'}</p></div>
       <div class="r"><span>Wanderers</span><span class="step"><button id="skm" aria-label="Fewer wanderers">−</button><b>${s.seekers}</b><button id="skp" aria-label="More wanderers" ${s.seekers >= maxSk ? 'disabled' : ''}>+</button></span></div>
       <div class="r"><span>Wanderer draw</span><span class="seg"><button id="fr" aria-pressed="${s.fair}">Fair Rotation</button><button id="pr" aria-pressed="${!s.fair}">Pure Random</button></span></div>
       <div class="r"><span>Night Mode</span><span class="seg"><button id="nOff" aria-pressed="${!s.night}">Off</button><button id="nOn" aria-pressed="${s.night}">On</button></span></div>
@@ -423,10 +427,11 @@ function updateLobby() {
       <div class="r"><span>Ping every (min)</span><span class="step"><button id="pm" aria-label="More often">−</button><b>${s.pingMin}</b><button id="pp" aria-label="Less often">+</button></span></div>
       <div class="r"><label for="em">Emergency Number</label><input id="em" class="w-num" type="tel" value="${esc(s.emergency)}"></div>
       ${s.night ? '<p class="help note">Night mode: wisps are paired up and should stay together. Pick a well-lit area.</p>' : ''}`
-      : `<p class="help">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
+      : `<p class="help"><b>${MODES[mode].name} mode.</b> ${esc(MODES[mode].goal)}</p><p class="help">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
     if (host) {
       const P = patch => send({ t: 'settings', patch });
       $('#skm').onclick = () => P({ seekers: s.seekers - 1 }); $('#skp').onclick = () => P({ seekers: s.seekers + 1 });
+      document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => P({ mode: b.dataset.mode }));
       $('#fr').onclick = () => P({ fair: true }); $('#pr').onclick = () => P({ fair: false });
       $('#nOff').onclick = () => P({ night: false }); $('#nOn').onclick = () => P({ night: true });
       $('#lm').onclick = () => P({ lenMin: s.lenMin - 5 }); $('#lp').onclick = () => P({ lenMin: s.lenMin + 5 });
@@ -506,13 +511,16 @@ function updateGame() {
   const role = you.quit || (you.role === 'hider' && you.caught) ? 'spectator' : you.role;
   $('#quit').hidden = role === 'spectator' || !!sos; // no quitting while an SOS is open
   const loud = sos && !(sos.pid === you.id && sos.silent);
-  const r = $('#role'); r.textContent = ({ hider: 'WISP', seeker: 'WANDERER', spectator: 'SPECTATOR' })[role] || role.toUpperCase(); r.className = 'role ' + role;
+  const r = $('#role'); r.textContent = role === 'spectator' && g.mode === 'rescue' && you.role === 'hider' && !you.quit ? 'CAUGHT' : ({ hider: 'WISP', seeker: 'WANDERER', spectator: 'SPECTATOR' })[role] || role.toUpperCase(); r.className = 'role ' + role;
   $('#clock').textContent = g.paused && loud ? 'Paused' : fmt(g.len - c) + ' left';
   const chips = [`Wisps ${g.left}/${g.total}`];
   if (S.settings.night) chips.push('Night mode');
   if (!g.paused) countdown(g.headEnd - c);
   chips.push(c < g.headEnd ? `Head start ${fmt(g.headEnd - c)}` : `Next ping ${fmt(g.nextPing - c)}`);
   chips.push(`Zone ${Math.round(g.zone.r * 2)} m`);
+  if (g.mode === 'beacons' && g.beacons) chips.push(`Beacons ${g.beacons.filter(b => b.lit).length}/${g.beacons.length}`);
+  if (g.mode === 'rescue') chips.push(`Relit ${g.rescues}/${g.rescueGoal}`);
+  if (g.mode === 'escape') chips.push(g.exit ? `Exit open${g.exit.prog > 0 ? ' · ' + Math.round(g.exit.prog * 100) + '%' : ''}` : `Exit opens in ${fmt(g.exitAt - c)}`);
   let ch = chips.map(x => `<span class="chip">${x}</span>`).join('');
   if (gpsWeak()) ch += `<span class="chip warn">${gpsRough() ? 'GPS very weak' : 'Weak GPS'} ±${myLoc.acc} m</span>`;
   if (g.next) ch += `<span class="chip warn">Zone shrinks in ${fmt(g.warnEnd - c)}</span>`;
@@ -528,6 +536,7 @@ function updateGame() {
     if (isHost() && S.checks && S.checks.length) { const k = S.checks[0]; b = `<div class="banner y">${esc(k.name)}'s phone has had no signal for 3 min. Check on them.<br><button data-chk="${esc(k.id)}">${esc(k.name)} is OK</button></div>`; }
     else if (!online()) b = '<div class="banner">Reconnecting to the game server…</div>';
     else if (!myLoc) b = `<div class="banner">${esc(geoErr || 'Waiting for your location…')}</div>`;
+    else if (role === 'spectator' && g.mode === 'rescue' && you.role === 'hider' && !you.quit) b = '<div class="banner y">You’ve been caught. Find a wisp still glowing: they can relight you by scanning your code.</div>';
     else if (role === 'spectator') b = you.quit ? '<div class="banner y">You quit this round. You’re spectating, and SOS still works.</div>' : '<div class="banner y">You’ve been caught. Spectating: wisp lights and wisp chat are off.</div>';
     else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. Wisps are scattering · ${fmt(g.headEnd - c)}</div>`;
     else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Wanderers get your location every 30 s.</div>';
@@ -540,10 +549,12 @@ function updateGame() {
   // main action
   let main = '';
   if (loud) main = '<p class="small">Game paused for safety.</p>';
+  else if (role === 'hider' && g.mode === 'rescue') main = `<div class="row"><button class="go grow" id="myqr">My code</button><button class="go grow" id="relight"${c < g.headEnd ? ' disabled' : ''}>Relight</button></div>`;
   else if (role === 'hider') main = `<button class="go" id="myqr">Show my catch QR code</button>`;
+  else if (role === 'spectator' && g.mode === 'rescue' && you.role === 'hider' && you.caught && !you.quit) main = `<button class="go" id="myqr">Show my code to be relit</button>`;
   else if (role === 'seeker') main = c < g.headEnd ? `<button class="go seek" disabled>Catching opens in ${fmt(g.headEnd - c)}</button>` : `<button class="go seek" id="scan">Scan a wisp’s QR code</button>`;
   else main = '<p class="small">You’re out. Watch the zone, and keep your phone on in case someone needs help.</p>';
-  if (main !== gm.mainKey) { gm.mainKey = main; $('#main').innerHTML = main; const q = $('#myqr'); if (q) q.onclick = showMyQr; const sc = $('#scan'); if (sc) sc.onclick = openScanner; }
+  if (main !== gm.mainKey) { gm.mainKey = main; $('#main').innerHTML = main; const q = $('#myqr'); if (q) q.onclick = showMyQr; const sc = $('#scan'); if (sc) sc.onclick = openScanner; const rl = $('#relight'); if (rl) rl.onclick = () => openScanner(true); }
   $('#talk').disabled = role === 'spectator' || !!loud;
   $('#sosb').disabled = !!sos;
   const feed = g.log.slice(0, 3).map(l => `<div><span class="t">${fmt(l.c)}</span>${esc(l.text)}</div>`).join('');
@@ -564,6 +575,8 @@ function updateGame() {
     const age = Math.floor((c - p.c) / 60000);
     mark(map, 'p' + p.id, p, lb(`${p.name} · ${p.dark ? 'went dark' : p.pen ? 'outside!' : age < 1 ? 'now' : age + 'm ago'}`, p.pen || p.dark ? 'danger' : 'wisp') + `<div class="ping${p.pen || p.dark ? ' pen' : ''}${age < 1 ? ' new' : ''}" style="opacity:${Math.max(0.4, 1 - age * 0.12).toFixed(2)}"></div>`, keep);
   }
+  for (const bk of g.beacons || []) mark(map, 'b' + bk.id, bk, lb(bk.lit ? 'Beacon · lit' : bk.prog > 0 ? `Beacon · ${Math.round(bk.prog * 100)}%` : 'Beacon', bk.lit ? 'wisp' : 'dim') + `<div class="beacon${bk.lit ? ' lit' : ''}"></div>`, keep);
+  if (g.exit) mark(map, 'exit', g.exit, lb(g.exit.prog > 0 ? `Exit · ${Math.round(g.exit.prog * 100)}%` : 'Exit', 'safe') + '<div class="exitmk"></div>', keep);
   if (myLoc) mark(map, 'me', myLoc, lb('You', 'wander') + '<div class="dot medot"></div>', keep);
   drawAcc(map, myLoc);
   if (sos && sos.state === 'active') {
@@ -615,16 +628,17 @@ function showTvLink(key) {
 function showMyQr() {
   const code = S.you.catchCode; if (!code) return;
   const qr = qrcode(0, 'M'); qr.addData(`HS:${S.code}:${code}`); qr.make();
-  modal(`<h2>Show this to the wanderer</h2><div class="qr">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}</div>
+  const relit = S.you.caught;
+  modal(`<h2>${relit ? 'Show this to a glowing wisp' : 'Show this to the wanderer'}</h2><div class="qr">${qr.createSvgTag({ cellSize: 8, margin: 2, scalable: true })}</div>
     <div class="small">If their camera can't read it, they can type:</div><div class="bigcode">${esc(code)}</div>
     <button class="go dialog-w" id="mclose">Hide it again</button>`);
   $('#mclose').onclick = closeModal;
 }
-async function openScanner() {
+async function openScanner(relight) {
   if (pov) stopPov();
-  const m = modal(`<h2>Scan the wisp’s code</h2><div class="scanner"><video id="sv" playsinline muted></video></div>
+  const m = modal(`<h2>${relight ? 'Scan the caught wisp’s code' : 'Scan the wisp’s code'}</h2><div class="scanner"><video id="sv" playsinline muted></video></div>
     <p class="small" id="sh">Point your camera at the QR code on their screen.</p>
-    <div class="row dialog-w"><input id="sc" class="grow" inputmode="numeric" maxlength="4" placeholder="Or type the 4 digits"><button class="coral" id="scgo">Catch</button></div>
+    <div class="row dialog-w"><input id="sc" class="grow" inputmode="numeric" maxlength="4" placeholder="Or type the 4 digits"><button class="coral" id="scgo">${relight ? 'Relight' : 'Catch'}</button></div>
     <button class="ghost" id="mclose">Cancel</button>`);
   $('#mclose').onclick = closeModal;
   $('#scgo').onclick = () => { const v = $('#sc').value.trim(); if (/^\d{4}$/.test(v)) send({ t: 'catch', code: v }); else toast('Type the 4-digit code'); };

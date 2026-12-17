@@ -9,6 +9,12 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 - Each team has a push-to-talk walkie-talkie. Wisps are caught by scanning their QR code.
 - You can record POV clips during the game. After the game they're put together into a highlight reel.
 - **Big screen:** in the lobby, the host taps **Big screen** to get a shareable link (`/tv?room=CODE`) and a 6-digit password. Open the link on a TV or laptop and type the password. The map of the zone fills the screen, with the clock, which wisps are still glowing and a feed beside it. Full-screen pop-ups mark every catch, zone change, head-start end, quit, SOS and the result. It is made for an audience: everyone moves live on the map (wisps as flames, wanderers as lanterns, an SOS in red), so keep it out of the players' sight. It never gets catch codes, player ids, the SOS link or the safety log. Five wrong passwords throw the password away, and **New password** unlinks any screen already showing the room. When everyone has left, or nobody has been connected for a minute, the screen shows **Room closed**, and it picks the game up again if players come back.
+- **Game modes:** the host picks one in the lobby. In every mode the wisps also win by lasting until time runs out, and the wanderers win by catching them all.
+  - **Classic:** last wisp glowing.
+  - **Beacons:** three beacons are placed inside the zone. A wisp standing within 20 m of one for 30 s lights it (progress drains slowly when they step away). Light all three and the wisps win. A beacon left outside a shrinking zone moves back inside it.
+  - **Rescue:** a caught wisp isn't out for good. A wisp still glowing who finds them can scan their code to relight them. Three relights and the wisps win. Relighting has the same limits as a catch (close by, 5 wrong codes a minute).
+  - **Escape:** halfway through, an exit opens near the edge of the zone. Two wisps standing at it together for 20 s escape and win. The exit moves with the zone.
+  - Wanderers see beacons and the exit too, so they know where to wait. Lighting, relighting and the exit opening are announced to everyone.
 - **How to play:** when the host presses Start, every phone (and the big screen) shows three how-to-play cards for 15 seconds, then the roles are drawn. The home screen has a **How to play** button too.
 - **Fair play:** a player's secret id never leaves the server (everyone else sees a separate public id), so nobody can rejoin as someone else. Wrong catch codes are limited to 5 a minute, and a catch only counts when the two phones are close (about 60 m plus GPS accuracy) or a location is missing. A wisp that stays within 25 m for 3 minutes is reported to the wanderers (not where), and that wisp is told.
 - **GPS accuracy:** each phone reports how sure it is of its position. Your own dot has a faint circle showing that, and a **Weak GPS** chip appears above ±30 m. The zone edge forgives up to 30 m of that error, and fixes worse than ±100 m never count against a wisp (zone penalties, glimpses and the still-wisp hint use the last good fix instead).
@@ -104,7 +110,7 @@ On the Workers Free plan you get 100,000 requests per day. Each incoming WebSock
 
 ## Tests
 
-The game rules have fast unit tests (no browser needed): who can see what, rejoining, the how-to-play countdown, catch limits and distance, the still-wisp hint.
+The game rules have fast unit tests (no browser needed): who can see what, rejoining, the how-to-play countdown, catch limits and distance, the still-wisp hint, and each game mode's win.
 
 ```bash
 npm test
@@ -127,6 +133,8 @@ npm run test:e2e
 ```
 
 ## Other scripts
+
+- `node test/preview.js` plays a quick game in each mode (Beacons, Rescue, Escape) and saves phone and big-screen screenshots to `$SHOTS` (default `/tmp`).
 
 - `python3 tools/pack.py` (or `npm run pack`) zips everything the GitHub repo needs into `wisp-upload.zip`, laid out like the repo. Unzip it at the top of the repo (next to README.md), then upload.
 - `npm run vendor` copies MapLibre, qrcode-generator and jsQR from `node_modules` into `public/vendor/`. Run it after updating those packages.

@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import * as G from '../src/game.js';
+const { distM } = G;
 
 // A room with a host and three players, all standing about 10 m apart, with a fake clock and outbox.
 function setup({ players = 4 } = {}) {
@@ -145,4 +146,104 @@ test('a rough fix (worse than 100 m) never counts against a wisp', () => {
   k.run(5000); // the glimpse
   const p = k.r.players[h].ping;
   assert.ok(p && Math.abs(p.lat - z.lat) < 1e-9, 'the glimpse shows the last good fix');
+});
+
+/* ---------------- game modes ---------------- */
+function modeGame(mode) {
+  const k = setup();
+  k.say(k.host, { t: 'settings', patch: { mode } });
+  k.say(k.host, { t: 'start' });
+  k.run(k.r.brief.len + 1000); // modes brief a little longer: there's one more card to read
+  k.run(k.R.headStart + 1000);
+  return k;
+}
+// Run the clock while every phone keeps sending its position (so fixes stay fresh).
+function hold(k, ms) { for (let s = 0; s < ms; s += 5000) { for (const id of k.ids) { const l = k.r.players[id].loc; k.loc(id, l.lat, l.lng); } k.run(Math.min(5000, ms - s)); } }
+
+test('the host picks a game mode; unknown modes are ignored', () => {
+  const k = setup();
+  k.say(k.host, { t: 'settings', patch: { mode: 'beacons' } });
+  assert.equal(k.r.settings.mode, 'beacons');
+  k.say(k.host, { t: 'settings', patch: { mode: 'tag' } });
+  assert.equal(k.r.settings.mode, 'beacons');
+  const c = modeGame('classic');
+  const v = G.view(c.r, c.io, c.R, c.r.players[c.ids[1]]).game;
+  assert.equal(v.mode, 'classic'); assert.equal(v.beacons, null); assert.equal(v.exit, null);
+});
+
+test('beacons: wisps light all three and win early', () => {
+  const k = modeGame('beacons');
+  const g = k.r.game, hs = role(k, 'hider');
+  assert.equal(g.beacons.length, 3);
+  for (const b of g.beacons) assert.ok(distM(b, g.zone) <= g.zone.r, 'beacons start inside the zone');
+  const sv = G.view(k.r, k.io, k.R, k.r.players[role(k, 'seeker')[0]]).game;
+  assert.equal(sv.beacons.length, 3, 'wanderers see the beacons too');
+  // one wisp stands at a beacon for half the time, leaves, and the beacon drains
+  k.loc(hs[0], g.beacons[0].lat, g.beacons[0].lng); hold(k, k.R.beaconHold / 2);
+  const half = g.beacons[0].prog; assert.ok(half > 0 && !g.beacons[0].lit);
+  k.loc(hs[0], g.zone.lat + 0.004, g.zone.lng); hold(k, 10000);
+  assert.ok(g.beacons[0].prog < half, 'progress drains when nobody is there');
+  // three wisps, one per beacon
+  hs.forEach((h, i) => k.loc(h, g.beacons[i].lat, g.beacons[i].lng));
+  hold(k, k.R.beaconHold + 5000);
+  assert.ok(g.beacons.every(b => b.lit));
+  assert.equal(k.r.state, 'over'); assert.equal(g.over, 'hiders'); assert.equal(g.why, 'Every beacon is lit');
+});
+
+test('rescue: a glowing wisp relights caught ones; three relights win', () => {
+  const k = modeGame('rescue');
+  const [seeker] = role(k, 'seeker'), [a, b] = role(k, 'hider'), P = id => k.r.players[id];
+  const z = k.r.game.zone;
+  for (const id of k.ids) k.loc(id, z.lat, z.lng); // everyone close together
+  for (let n = 1; n <= 3; n++) {
+    k.say(seeker, { t: 'catch', code: P(a).catchCode });
+    assert.equal(P(a).caught, true);
+    assert.ok(G.view(k.r, k.io, k.R, P(a)).you.catchCode, 'a caught wisp still has a code to be relit with');
+    k.run(1000);
+    k.say(b, { t: 'catch', code: P(a).catchCode });
+    assert.equal(P(a).caught, false, 'relit');
+    assert.equal(k.r.game.rescues, n);
+    k.run(1000);
+  }
+  assert.equal(k.r.state, 'over'); assert.equal(k.r.game.over, 'hiders');
+  assert.ok(k.sent(a, 'rescued').length === 3);
+});
+
+test('rescue: wanderers can’t relight, and relighting needs to be up close', () => {
+  const k = modeGame('rescue');
+  const [seeker] = role(k, 'seeker'), [a, b] = role(k, 'hider'), P = id => k.r.players[id];
+  const z = k.r.game.zone;
+  for (const id of k.ids) k.loc(id, z.lat, z.lng);
+  k.say(seeker, { t: 'catch', code: P(a).catchCode });
+  k.say(seeker, { t: 'catch', code: P(a).catchCode });
+  assert.equal(P(a).caught, true, 'a second scan by the wanderer does nothing');
+  k.loc(b, z.lat + 0.004, z.lng); // about 440 m away
+  k.say(b, { t: 'catch', code: P(a).catchCode });
+  assert.equal(P(a).caught, true);
+  assert.match(k.sent(b, 'catchResult').at(-1).text, /too far/);
+});
+
+test('escape: the exit opens halfway; two wisps holding it escape', () => {
+  const k = modeGame('escape');
+  const g = k.r.game, hs = role(k, 'hider');
+  hold(k, g.len * k.R.exitAt - g.clock - 10000);
+  assert.equal(g.exit, null, 'not open yet');
+  hold(k, 15000);
+  assert.ok(g.exit, 'open at half time');
+  assert.ok(k.sent(role(k, 'seeker')[0], 'hint').some(m => m.kind === 'exit'), 'everyone is told');
+  const ex = { ...g.exit };
+  k.loc(hs[0], ex.lat, ex.lng); hold(k, k.R.exitHold + 5000);
+  assert.equal(k.r.state, 'play', 'one wisp alone can’t escape');
+  k.loc(hs[1], g.exit.lat, g.exit.lng); k.loc(hs[0], g.exit.lat, g.exit.lng);
+  hold(k, k.R.exitHold + 5000);
+  assert.equal(k.r.state, 'over'); assert.equal(g.over, 'hiders'); assert.match(g.why, /escaped/);
+});
+
+test('objectives move into a shrinking zone as soon as it starts closing', () => {
+  for (let n = 0; n < 20; n++) {
+    const k = modeGame('beacons'), g = k.r.game;
+    if (!g.next) { g.lastTrig = g.clock - k.R.noCatchShrink; k.run(1000); }
+    assert.ok(g.next, 'a shrink is under way');
+    for (const b of g.beacons) if (!b.lit) assert.ok(distM(b, g.next) <= g.next.r - k.R.beaconReach + 1, 'unlit beacon inside the coming zone');
+  }
 });

@@ -9,6 +9,9 @@
 //   io.sosMedia(token, kind, data, t)   keep a piece of the live SOS feed (optional)
 
 export const MAX_PLAYERS = 15;
+// Game modes. In every mode the wisps win if one of them is still glowing when time runs out; each mode adds a
+// second way for the wisps to win, and gives them a reason to move.
+export const MODES = ['classic', 'beacons', 'rescue', 'escape'];
 
 export function makeRules(scale = 1) {
   const MIN = 60e3 * scale;
@@ -29,6 +32,14 @@ export function makeRules(scale = 1) {
     stillRadius: 25,        // metres: moving less than this counts as staying put
     edgeSlack: 30,          // metres of GPS error forgiven at the zone edge (up to the phone's own accuracy)
     roughFix: 100,          // fixes worse than this many metres don't count for penalties, glimpses or the still hint
+    beacons: 3,             // beacons mode: light this many to win
+    beaconReach: 20,        // metres (plus up to 20 m of GPS error) from a beacon to light it
+    beaconHold: Math.max(30e3 * scale, 3e3), // time spent at a beacon to light it (it drains at half speed when left)
+    rescueGoal: 3,          // rescue mode: relight this many caught wisps to win
+    exitAt: 0.5,            // escape mode: the exit opens at this share of the game
+    exitReach: 25,          // metres (plus up to 20 m of GPS error) from the exit
+    exitHold: Math.max(20e3 * scale, 3e3), // two wisps together at the exit this long escape
+    exitNeed: 2,
     catchTries: 5,          // wrong catch codes allowed per minute, so codes can't be guessed
     catchReach: 60,         // metres; plus both phones' GPS accuracy (each capped at 100 m)
   };
@@ -47,7 +58,7 @@ export function fmt(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Ma
 
 /* ---------------- room ---------------- */
 export function defaultSettings() {
-  return { seekers: 1, fair: true, night: false, lenMin: 60, pingMin: 5, area: null, nogo: [], emergency: '112' };
+  return { mode: 'classic', seekers: 1, fair: true, night: false, lenMin: 60, pingMin: 5, area: null, nogo: [], emergency: '112' };
 }
 export function newRoom(code, t) {
   return { code, host: null, players: {}, settings: defaultSettings(), state: 'lobby', game: null, sos: null,
@@ -95,11 +106,35 @@ function startGame(r, io, R) {
   r.game = { id: io.hex(6), startedAt: t, clock: 0, last: t, len: s.lenMin * R.MIN, headEnd: R.headStart, pingEvery: s.pingMin * R.MIN,
     nextPing: R.headStart + s.pingMin * R.MIN, zone: { ...s.area }, start: { lat: s.area.lat, lng: s.area.lng }, next: null, warnEnd: 0, queue: [], lastTrig: R.headStart,
     released: false, log: [], catches: [], over: null, endedAt: null };
+  r.game.mode = MODES.includes(s.mode) ? s.mode : 'classic'; r.game.rescues = 0; r.game.exit = null;
+  r.game.beacons = r.game.mode === 'beacons' ? placeBeacons(r, R) : null;
   r.sos = null; r.state = 'play'; r.safety = [];
   log(r, s.night ? 'Night game. Wisps, go in pairs! Head start: 5 min' : 'Wisps, drift away! Head start: 5 min');
   return null;
 }
 
+/* ---------------- game modes: beacons and the exit ---------------- */
+// A random spot inside the zone (within `frac` of its radius), out of no-go areas and at least `gap` metres from `avoid`.
+function spot(r, z, frac, avoid = [], gap = 0) {
+  let best = null, bestD = -1;
+  for (let i = 0; i < 60; i++) {
+    const c = randIn(z, z.r * frac); if (inNogo(r, c)) continue;
+    const d = avoid.length ? Math.min(...avoid.map(a => distM(a, c))) : Infinity;
+    if (d >= gap) return c;
+    if (d > bestD) { best = c; bestD = d; }
+  }
+  return best || { lat: z.lat, lng: z.lng };
+}
+function placeBeacons(r, R) {
+  const z = r.game.zone, out = [];
+  for (let i = 0; i < R.beacons; i++) { const c = spot(r, z, 0.8, [r.game.start, ...out], z.r * 0.45); out.push({ id: i, lat: c.lat, lng: c.lng, prog: 0, lit: false, by: null }); }
+  return out;
+}
+// The exit sits near the edge of the zone, at a random bearing.
+function placeExit(r, z = r.game.zone) {
+  for (let i = 0; i < 40; i++) { const a = Math.random() * 2 * Math.PI, c = offset(z, Math.cos(a) * z.r * 0.8, Math.sin(a) * z.r * 0.8); if (!inNogo(r, c)) return c; }
+  return spot(r, z, 0.8);
+}
 function shrink(r, R, pct, why) { const g = r.game; if (g.next) g.queue.push([pct, why]); else startShrink(r, R, pct, why); }
 function startShrink(r, R, pct, why) {
   const g = r.game, z = g.zone, nr = Math.max(R.minRadius, z.r * (1 - pct));
@@ -110,6 +145,11 @@ function startShrink(r, R, pct, why) {
   const far = distM(c, z) + z.r - nr;
   const warn = Math.min(4 * R.MIN, Math.max(2 * R.MIN, (far / R.walk + 30) * 1000 * R.SCALE));
   g.next = { lat: c.lat, lng: c.lng, r: nr }; g.warnEnd = g.clock + warn;
+  // Objectives that would end up outside the coming zone move into it now, during the warning, so
+  // nobody runs for a spot that's about to be shut out (lit beacons stay lit wherever they are).
+  const nz = g.next;
+  for (const b of g.beacons || []) if (!b.lit && distM(b, nz) > nz.r - R.beaconReach) { const p = spot(r, nz, 0.7, g.beacons.filter(x => x !== b), nz.r * 0.3); b.lat = p.lat; b.lng = p.lng; b.prog = 0; }
+  if (g.exit && distM(g.exit, nz) > nz.r) { const p = placeExit(r, nz); g.exit.lat = p.lat; g.exit.lng = p.lng; g.exit.prog = 0; log(r, 'The exit moved with the zone'); }
   log(r, `${why === 'catch' ? 'Catch!' : 'No catch for 7 min.'} Zone shrinks ${Math.round(pct * 100)}% in ${fmt(warn)}`);
 }
 
@@ -174,7 +214,51 @@ export function tick(r, io, R) {
     if (g.queue.length) { const q = g.queue.shift(); startShrink(r, R, q[0], q[1]); }
   }
   if (g.released && g.clock - g.lastTrig >= R.noCatchShrink) { g.lastTrig = g.clock; shrink(r, R, R.timeShrinkPct, 'time'); }
+  if (g.released) modeTick(r, io, R, dt, live);
   if (g.clock >= g.len) endGame(r, io, 'hiders');
+}
+
+// Wisps on a good fix within `reach` metres of a point (allowing up to 20 m of their GPS error).
+function wispsAt(r, R, live, pt, reach, t) {
+  return live.filter(h => { if (h.quit) return false; const at = goodFix(h, t, R); return at && distM(at, pt) <= reach + Math.min(at.acc, 20); });
+}
+function modeTick(r, io, R, dt, live) {
+  const g = r.game, t = io.now();
+  if (g.over) return;
+  if (g.mode === 'beacons') {
+    for (const b of g.beacons) {
+      if (b.lit) continue;
+      const here = wispsAt(r, R, live, b, R.beaconReach, t);
+      if (here.length) { b.prog = Math.min(R.beaconHold, b.prog + dt); b.by = here[0].name; } else b.prog = Math.max(0, b.prog - dt / 2);
+      if (b.prog >= R.beaconHold) {
+        b.lit = true; const n = g.beacons.filter(x => x.lit).length;
+        log(r, `${b.by} lit a beacon · ${n} of ${g.beacons.length}`);
+        toAll(r, io, { t: 'hint', kind: 'beacon', text: n < g.beacons.length ? `A beacon is lit: ${n} of ${g.beacons.length}.` : 'Every beacon is lit!' });
+        if (n === g.beacons.length) return endGame(r, io, 'hiders', 'Every beacon is lit');
+      }
+    }
+  }
+  if (g.mode === 'escape') {
+    if (!g.exit && g.clock >= g.len * R.exitAt) {
+      const c = placeExit(r, g.next || g.zone); g.exit = { lat: c.lat, lng: c.lng, prog: 0 };
+      log(r, 'An exit has opened at the edge of the zone');
+      toAll(r, io, { t: 'hint', kind: 'exit', text: `An exit has opened. ${R.exitNeed} wisps together there for ${Math.round(R.exitHold / 1000)} s escape and win.` });
+    }
+    if (g.exit) {
+      const here = wispsAt(r, R, live, g.exit, R.exitReach, t), need = Math.min(R.exitNeed, live.filter(h => !h.quit).length);
+      if (need > 0 && here.length >= need) g.exit.prog = Math.min(R.exitHold, g.exit.prog + dt); else g.exit.prog = Math.max(0, g.exit.prog - dt);
+      if (g.exit.prog >= R.exitHold) return endGame(r, io, 'hiders', `${here.map(h => h.name).join(' and ')} escaped`);
+    }
+  }
+}
+
+// The mode's objectives are public: everyone (wanderers and the TV too) sees the beacons, the exit and the count.
+function modeView(g, R) {
+  return { mode: g.mode || 'classic',
+    beacons: g.beacons ? g.beacons.map(b => ({ id: b.id, lat: b.lat, lng: b.lng, lit: b.lit, prog: Math.round(b.prog / R.beaconHold * 100) / 100 })) : null,
+    rescues: g.rescues || 0, rescueGoal: R.rescueGoal,
+    exit: g.exit ? { lat: g.exit.lat, lng: g.exit.lng, prog: Math.round(g.exit.prog / R.exitHold * 100) / 100 } : null,
+    exitAt: Math.round(g.len * R.exitAt), exitNeed: R.exitNeed };
 }
 
 /* ---------------- what each player is allowed to see ---------------- */
@@ -191,13 +275,13 @@ export function view(r, io, R, me) {
     seekerTimes: r.seekerCount[p.id] || 0, hasLoc: !!p.loc }));
   const out = { t: 'state', serverNow: t, code: r.code, state: r.state, brief: r.brief || null, settings: s, players, rules,
     you: { id: P(me), name: me.name, role: r.state === 'lobby' ? null : me.role, caught: !!me.caught, quit: !!me.quit, host: isHost,
-      catchCode: r.state === 'play' && me.role === 'hider' && !me.caught ? me.catchCode : null,
+      catchCode: r.state === 'play' && me.role === 'hider' && (!me.caught || (g && g.mode === 'rescue' && !me.quit)) ? me.catchCode : null,
       partner: me.partner ? (r.players[me.partner] || {}).name || null : null } };
   if (g) {
     out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, zone: g.zone, next: g.next, start: g.start,
       warnEnd: g.warnEnd, lastTrig: g.lastTrig, noCatch: R.noCatchShrink, log: g.log.slice(0, 6), catches: g.catches,
       over: g.over, why: g.why || null, startedAt: g.startedAt, paused: !!r.sos,
-      left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length };
+      left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length, ...modeView(g, R) };
     const pos = [];
     const fresh = p => p.loc && t - p.locAt < R.darkAfter;
     if (r.state === 'play') {
@@ -237,14 +321,14 @@ export function broadcast(r, io, R) { for (const p of all(r)) if (io.isOnline(p.
 export function tvView(r, io, R) {
   const g = r.game, s = r.settings, t = io.now();
   const out = { t: 'tv', serverNow: io.now(), code: r.code, state: r.state, brief: r.brief || null,
-    settings: { area: s.area, nogo: s.nogo, lenMin: s.lenMin, pingMin: s.pingMin, night: s.night, seekers: s.seekers },
+    settings: { mode: s.mode, area: s.area, nogo: s.nogo, lenMin: s.lenMin, pingMin: s.pingMin, night: s.night, seekers: s.seekers },
     players: all(r).map(p => ({ name: p.name, role: r.state === 'lobby' ? null : p.role, caught: !!p.caught, quit: !!p.quit,
       online: io.isOnline(p.id), host: p.id === r.host })) };
   if (g) out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, pingEvery: g.pingEvery,
     zone: g.zone, next: g.next, start: g.start, warnEnd: g.warnEnd, lastTrig: g.lastTrig, noCatch: R.noCatchShrink,
     released: g.released, log: g.log.slice(0, 10), catches: g.catches.map(c => ({ name: c.name, by: c.by, c: c.c })),
     over: g.over, why: g.why || null, paused: !!r.sos, startedAt: g.startedAt, endedAt: g.endedAt,
-    left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length };
+    left: hiders(r).filter(h => !h.caught).length, total: hiders(r).length, ...modeView(g, R) };
   const sosPid = r.sos && r.sos.state === 'active' ? r.sos.pid : null;
   out.positions = all(r).map((p, i) => p.loc && { k: i, name: p.name, role: r.state === 'lobby' ? null : p.role, caught: !!p.caught, quit: !!p.quit,
     lat: p.loc.lat, lng: p.loc.lng, dark: t - p.locAt >= R.darkAfter, sos: p.id === sosPid }).filter(Boolean);
@@ -316,6 +400,7 @@ export function handle(r, io, R, conn, msg) {
       const s = r.settings, x = msg.patch || {};
       if ('seekers' in x) s.seekers = Math.max(1, Math.min(3, x.seekers | 0));
       if ('fair' in x) s.fair = !!x.fair;
+      if ('mode' in x && MODES.includes(x.mode)) s.mode = x.mode;
       if ('night' in x) { s.night = !!x.night; s.lenMin = s.night ? 40 : 60; if (s.area) s.area.r = s.night ? 300 : 450; }
       if ('lenMin' in x) s.lenMin = Math.max(10, Math.min(180, x.lenMin | 0));
       if ('pingMin' in x) s.pingMin = Math.max(1, Math.min(15, x.pingMin | 0));
@@ -331,11 +416,14 @@ export function handle(r, io, R, conn, msg) {
       const err = cantStart(r);
       if (err) { io.send(p.id, { t: 'error', text: err }); return {}; }
       // Everyone first reads how to play; tick() draws the roles when the briefing ends.
-      r.brief = { until: t + R.briefing, len: R.briefing };
+      const len = r.settings.mode && r.settings.mode !== 'classic' ? Math.round(R.briefing * 4 / 3) : R.briefing; // a 4th card for the mode
+      r.brief = { until: t + len, len };
       return { ...changed, started: true };
     }
     case 'catch': {
-      if (r.state !== 'play' || r.sos || p.role !== 'seeker' || p.quit || !g.released) { io.send(p.id, { t: 'catchResult', ok: false, text: 'You can’t catch anyone right now.' }); return {}; }
+      // Rescue mode: a wisp still glowing scans a caught wisp's code to relight them. Same limits as a catch.
+      const rescuing = g && g.mode === 'rescue' && p.role === 'hider' && !p.caught;
+      if (r.state !== 'play' || r.sos || (p.role !== 'seeker' && !rescuing) || p.quit || !g.released) { io.send(p.id, { t: 'catchResult', ok: false, text: rescuing || p.role === 'hider' ? 'You can’t relight anyone right now.' : 'You can’t catch anyone right now.' }); return {}; }
       // Wrong codes are limited (a 4-digit code could otherwise be guessed in seconds), and a catch only counts
       // up close: when both phones have a fresh location and are clearly apart, it's refused.
       p.catchFails = (p.catchFails || []).filter(x => t - x < 60e3);
@@ -344,11 +432,20 @@ export function handle(r, io, R, conn, msg) {
         io.send(p.id, { t: 'catchResult', ok: false, text: `Too many wrong codes. Try again in ${wait} s.` }); return {};
       }
       const m = String(msg.code || '').match(/(\d{4})/);
-      const h = m && hiders(r).find(x => !x.caught && x.catchCode === m[1]);
-      if (!h) { p.catchFails.push(t); io.send(p.id, { t: 'catchResult', ok: false, text: 'That code doesn’t match any wisp still in the game.' }); return {}; }
+      const h = m && hiders(r).find(x => (rescuing ? x.caught && !x.quit : !x.caught) && x.catchCode === m[1]);
+      if (!h) { p.catchFails.push(t); io.send(p.id, { t: 'catchResult', ok: false, text: rescuing ? 'That code doesn’t match a caught wisp.' : 'That code doesn’t match any wisp still in the game.' }); return {}; }
       const near = (a, b) => !a.loc || !b.loc || t - a.locAt >= R.darkAfter || t - b.locAt >= R.darkAfter ||
         distM(a.loc, b.loc) <= R.catchReach + Math.min(a.acc || 0, 100) + Math.min(b.acc || 0, 100);
       if (!near(p, h)) { p.catchFails.push(t); io.send(p.id, { t: 'catchResult', ok: false, text: 'You’re too far away. Scan their code up close.' }); return {}; }
+      if (rescuing) {
+        h.caught = false; h.lastPen = g.clock; g.rescues++;
+        log(r, `${p.name} relit ${h.name} · ${g.rescues} of ${R.rescueGoal}`);
+        io.send(p.id, { t: 'catchResult', ok: true, text: `You relit ${h.name}!` });
+        io.send(h.id, { t: 'rescued', by: p.name });
+        toAll(r, io, { t: 'hint', kind: 'rescue', text: `A wisp has been relit: ${g.rescues} of ${R.rescueGoal}.` }, h.id);
+        if (g.rescues >= R.rescueGoal) endGame(r, io, 'hiders', `The wisps relit ${R.rescueGoal} of their own`);
+        return changed;
+      }
       h.caught = true; g.catches.push({ name: h.name, by: p.name, at: t, c: g.clock }); g.lastTrig = g.clock;
       log(r, `${p.name} scanned ${h.name}’s QR code`);
       io.send(p.id, { t: 'catchResult', ok: true, text: `You caught ${h.name}!` });

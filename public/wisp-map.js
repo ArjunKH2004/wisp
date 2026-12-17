@@ -45,13 +45,23 @@ const CREDITS = `<nav class="credits" aria-label="Made by"><p class="by">made by
 
 // How to play: three short cards. Everyone sees them after the host presses Start, before roles are drawn
 // (phones and the TV), and the home screen can open them any time. `s` is the room's settings, if known.
+// Game modes. Every mode: the wisps win if one of them is still glowing when time runs out. Each adds a second way.
+const MODES = {
+  classic: { name: 'Classic', ico: 'flame', short: 'Survive until time runs out.', goal: 'Wisps win if one of them is still glowing when time runs out.' },
+  beacons: { name: 'Beacons', ico: 'beacon', short: 'Or light all 3 beacons.', goal: 'Three beacons are on the map. Stand at one for 30 s to light it. Light all three and the wisps win, even before time runs out. Wanderers see the beacons too.' },
+  rescue: { name: 'Rescue', ico: 'flame', short: 'Or relight 3 caught wisps.', goal: 'A caught wisp isn’t out for good: a wisp still glowing can relight them by scanning their code up close. Three relights and the wisps win.' },
+  escape: { name: 'Escape', ico: 'exit', short: 'Or two wisps escape together.', goal: 'Halfway through, an exit opens near the edge of the zone. Two wisps standing at it together for 20 s escape, and the wisps win.' },
+};
+const modeOf = s => MODES[s && s.mode] ? s.mode : 'classic';
 function HOWTO(s) {
-  const ping = s && s.pingMin ? `every ${s.pingMin} min` : 'every few minutes';
-  return [
-    { ico: 'flame', title: 'Wisps hide', text: 'Most of you are wisps. You get a 5-minute head start to slip away from the start point. Wisps see each other live.' },
+  const ping = s && s.pingMin ? `every ${s.pingMin} min` : 'every few minutes', m = modeOf(s);
+  const cards = [
+    { ico: 'flame', title: 'Wisps hide', text: 'Most of you are wisps, with a 5-minute head start to slip away. Wisps see each other live. You win if one of you is still glowing when time runs out.' },
     { ico: 'wander', title: 'Wanderers hunt', text: `Wanderers only glimpse where the wisps were, ${ping}. To catch a wisp, scan the QR code on their phone, up close. Stay inside the dashed circle: it closes in.` },
     { ico: 'sos', title: 'Stay safe', text: 'Hold SOS for 2 seconds or tap it 3 times: the game pauses and everyone sees where you are. Stay off roads, water and no-go areas.' },
   ];
+  if (m !== 'classic') cards.splice(2, 0, { ico: MODES[m].ico, title: MODES[m].name + ' mode', text: MODES[m].goal });
+  return cards;
 }
 const howCard = (c, cls = '') => `<div class="howcard${cls}"><i class="howico ${c.ico}" aria-hidden="true"></i><h2>${c.title}</h2><p>${c.text}</p></div>`;
 
@@ -134,5 +144,5 @@ const loadMap = () => window.maplibregl ? Promise.resolve() : Promise.all([need(
 const loadQR = () => window.jsQR ? Promise.resolve() : need('vendor/jsQR.js');
 // How sure your phone is of where you are: a faint circle around your own dot (hidden when it's tight).
 function drawAcc(map, me) { setData(map, 'acc', me && me.acc >= 10 ? fc([poly([circle(me, Math.min(me.acc, 500), 48)])]) : EMPTY); }
-window.WISP = { drawAcc, ROOT, loadMap, loadQR, WS_ROOT, SHOW_ROOT, HOWTO, howCard, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+window.WISP = { MODES, modeOf, drawAcc, ROOT, loadMap, loadQR, WS_ROOT, SHOW_ROOT, HOWTO, howCard, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();

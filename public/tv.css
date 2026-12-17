@@ -101,7 +101,7 @@ body.idle .fsb{opacity:0}
 
 /* ---- people on the map (everyone, live: this screen is for an audience) ---- */
 .who{display:flex;flex-direction:column;align-items:center;gap:var(--px2);pointer-events:none}
-.who .lb{padding:0 var(--sp-1);font:var(--type-label);white-space:nowrap;background:var(--c-scrim);border:var(--px) solid var(--c-border);clip-path:var(--notch)}
+.who .lb,.goal .lb{padding:0 var(--sp-1);font:var(--type-label);white-space:nowrap;background:var(--c-scrim);border:var(--px) solid var(--c-border);clip-path:var(--notch)}
 .who .glow{display:block}
 .who .fl{width:var(--icon-l);height:calc(var(--icon-l) * 3 / 2)}
 .who i{display:block;width:var(--icon-l);height:var(--icon-l);background:center/100% 100% no-repeat;image-rendering:pixelated}
@@ -236,3 +236,10 @@ body.idle .fsb{opacity:0}
 .howrow .howcard p{margin:0;font:var(--type-read);color:var(--c-text)}
 .tvbrief p.dim{margin:0;font:var(--type-subhead)}
 .tvbrief p.dim b{color:var(--c-wisp);font-weight:400}
+
+/* game-mode objectives */
+.goal{display:flex;flex-direction:column;align-items:center;gap:var(--px2)}
+.goal i{display:block;width:var(--icon-l);height:var(--icon-l);background:center/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}
+.goal.beacon i{background-image:url(sprites/beacon.png)}
+.goal.beacon.lit i{filter:var(--glow-wisp)}
+.goal.exit i{background-image:url(sprites/exit.png)}
