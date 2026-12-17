@@ -10,6 +10,9 @@ const FLAME = 'M38 6C40 15 50 21 50 33.5A12 12 0 0 1 26 33.5C26 25 33 22 34 15C3
 // drawn by tools/make-sprites.py). Height in CSS px; multiples of 91 keep every pixel square.
 // Add the class "out" to snuff the flame.
 const WORDMARK = (h = 91, cls = '') => `<span class="wordmark ${cls}" style="--h:${h}px" role="img" aria-label="WISP"><span class="wmflame"></span></span>`;
+// Maker credit, shown on the home, desktop and TV linking screens (never during play).
+const SOCIALS = [['kharjun.com', 'https://kharjun.com/'], ['LinkedIn', 'https://www.linkedin.com/in/kharjun/'], ['Behance', 'https://www.behance.net/arjunkh'], ['Instagram', 'https://www.instagram.com/a.rjunnn._/']];
+const CREDITS = `<nav class="credits" aria-label="Made by"><span>Made by</span><div>${SOCIALS.map(([t, u]) => `<a href="${u}" target="_blank" rel="noopener">${t}</a>`).join('<i aria-hidden="true">·</i>')}</div></nav>`;
 const LOGO = (size = 44) => `<span class="pxflame logo" style="--s:${size}px" aria-hidden="true"></span>`;
 
 const STYLE = 'https://tiles.openfreemap.org/styles/fiord';
@@ -67,5 +70,5 @@ function drawZones(map, zone, next, nogo) {
   setData(map, 'nogo', fc((nogo || []).map(n => poly([circle(n, n.r, 40)]))));
 }
 
-window.WISP = { M_LAT, mLng, offset, circle, FLAME, LOGO, WORDMARK, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+window.WISP = { M_LAT, mLng, offset, circle, FLAME, LOGO, WORDMARK, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();

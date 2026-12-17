@@ -140,7 +140,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ================= brand ================= */
 // The WISP mark and the night map live in wisp-map.js, shared with the TV screen.
-const { WORDMARK, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
+const { WORDMARK, CREDITS, EMPTY, makeMap, setData, line, fc, drawZones } = window.WISP;
 const BRAND = (h = 91) => `<div class="lockup">${WORDMARK(h)}<p class="tag">Stay Unseen.</p></div>`;
 
 /* ================= maps (wisp-map.js) ================= */
@@ -194,6 +194,7 @@ function buildHome() {
     <button id="create" style="width:100%">Create a new room</button>
     <p class="small" style="margin-top:14px">You'll be asked for location. Keep this page open and the screen on during a game: browsers stop sharing location when the page is in the background.</p>
     <p class="small" id="conn"></p>
+    ${CREDITS}
   </div>`;
   const nameOk = () => { prefs.name = $('#nm').value.trim().slice(0, 20); savePrefs(); if (!prefs.name) { toast('Enter your name first'); $('#nm').focus(); return false; } return true; };
   $('#join').onclick = () => { if (!nameOk()) return; const c = $('#jc').value.toUpperCase().trim(); if (c.length !== 4) return toast('Room codes have 4 characters'); room = c; LS.set('room', c); connect(); startGeo(); };
@@ -754,11 +755,13 @@ function onPhone() {
 if (!onPhone() && !/[?&]desktop=1\b/.test(location.search)) {
   const url = location.origin + '/';
   const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
-  $('#app').innerHTML = `<div class="scroll desktop">${BRAND()}
-    <div class="card"><h2>Open Wisp on your phone</h2>
+  // Desktop: the page spans the whole window (not the phone-width column), so nothing scrolls in mid-screen.
+  $('#app').classList.add('wide');
+  $('#app').innerHTML = `<div class="scroll desktop"><div class="dwrap">${BRAND()}
+    <div class="card dcard"><div class="dtext"><h2>Open Wisp on your phone</h2>
     <p class="dim">Wisp is real-world hide and seek. It needs your phone’s GPS, camera and walkie-talkie, so it only runs on mobile.</p>
-    <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div>
-    <p class="small">Scan with your phone’s camera, or open <b>${esc(location.host)}</b> in its browser.</p></div></div>`;
+    <p class="small">Scan the code with your phone’s camera, or open <b>${esc(location.host)}</b> in its browser.</p></div>
+    <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div></div>${CREDITS}</div></div>`;
   return;
 }
 connect();

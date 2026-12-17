@@ -6,7 +6,8 @@ body.woff2     "Pokemon Fire Red" by KaelinT (2012), made with FontStruct
                http://fontstruct.com/fontstructions/show/703881
                Both are licensed under Creative Commons Attribution-ShareAlike 3.0:
                http://creativecommons.org/licenses/by-sa/3.0/
-               The .woff2 files are Latin-only subsets of the originals, shared under the same license.
+               The .woff2 files are Latin-only subsets of the originals, with the curly quotes (‘ ’ “ ”) drawn
+               with the straight quote glyphs; shared under the same license.
 
 pixelify.woff2 "Pixelify Sans" by The Pixelify Sans Project Authors, SIL Open Font License 1.1 (OFL-PixelifySans.txt).
                Used only for a few symbols the two fonts above lack (· → — …).

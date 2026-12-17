@@ -229,3 +229,12 @@ button:active{transform:translateY(3px)}
 .desktop .lockup,.modal .lockup,#closed .lockup,.closedpage .lockup{align-items:center}
 @media(prefers-reduced-motion:reduce){.wordmark.out .wmflame{background-position:100% 0}}
 .brandchip .wordmark{height:calc(var(--u)*3.6);filter:none}
+
+/* ---------- maker credit ---------- */
+.credits{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:20px;padding-top:12px;border-top:2px solid var(--line);font:400 13px/1.6 var(--f-display);color:var(--faint)}
+.credits a{color:var(--dim);text-decoration:none;border-bottom:2px solid transparent;padding:4px 0}
+.credits a:hover,.credits a:focus-visible{color:var(--cyan);border-bottom-color:var(--cyan);outline:none}
+.credits div{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}
+.credits i{font-style:normal;color:var(--faint)}
+.desktop .credits,#closed .credits,.closedpage .credits{align-items:center}
+.desktop .credits div,#closed .credits div,.closedpage .credits div{justify-content:center}

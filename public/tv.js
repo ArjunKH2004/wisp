@@ -3,7 +3,7 @@
 // shows who is still glowing, and big pop-ups mark every catch, zone change and other major moment.
 (() => {
 'use strict';
-const { WORDMARK, makeMap, drawZones } = window.WISP;
+const { WORDMARK, CREDITS, makeMap, drawZones } = window.WISP;
 const $ = s => document.querySelector(s);
 const tv = $('#tv');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -34,6 +34,7 @@ function setup(msg) {
     <label for="pw">Password</label><input id="pw" inputmode="numeric" maxlength="6" placeholder="6 digits" required ${room ? 'autofocus' : ''}>
     ${msg ? `<p class="err" role="alert">${esc(msg)}</p>` : ''}
     <button class="go">Show the game</button>
+    ${CREDITS}
   </form>`;
   if (!room) $('#rc').focus();
   $('#f').onsubmit = e => {
@@ -114,7 +115,7 @@ const closedCard = (code, final) => `<div class="card"><div class="lockup">${WOR
   <div class="big ended">Room closed</div>
   <p>${final ? `Room ${esc(code)} has closed.` : `Everyone has left room ${esc(code)}.`}</p>
   <p class="dim">${final ? 'Start a new room on a phone, then link this screen with its password.' : 'If players come back, the game shows here again.'}</p>
-  <button class="go" id="another">Show another room</button></div>`;
+  <button class="go" id="another">Show another room</button>${CREDITS}</div>`;
 function closedFinal() {
   const code = link ? link.room : '';
   disconnect(); link = null; store.del(); S = null; built = false; map = null;

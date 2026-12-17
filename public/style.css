@@ -312,3 +312,25 @@ input[type=range]{clip-path:none;box-shadow:none}
 .lockup .tag{margin:0 0 0 2px}
 .desktop .lockup,.modal .lockup,#closed .lockup,.closedpage .lockup{align-items:center}
 @media(prefers-reduced-motion:reduce){.wordmark.out .wmflame{background-position:100% 0}}
+
+/* ---------- maker credit ---------- */
+.credits{display:flex;flex-direction:column;align-items:flex-start;gap:2px;margin-top:20px;padding-top:12px;border-top:2px solid var(--line);font:400 13px/1.6 var(--f-display);color:var(--faint)}
+.credits a{color:var(--dim);text-decoration:none;border-bottom:2px solid transparent;padding:4px 0}
+.credits a:hover,.credits a:focus-visible{color:var(--cyan);border-bottom-color:var(--cyan);outline:none}
+.credits div{display:flex;flex-wrap:wrap;align-items:center;gap:0 8px}
+.credits i{font-style:normal;color:var(--faint)}
+.desktop .credits,#closed .credits,.closedpage .credits{align-items:center}
+.desktop .credits div,#closed .credits div,.closedpage .credits div{justify-content:center}
+
+/* ---------- desktop: ask to open on a phone ---------- */
+.app.wide{max-width:none}
+.scroll.desktop{max-width:none;padding:clamp(24px,6vh,64px) 24px;display:flex;justify-content:center;align-items:safe center;text-align:left}
+.dwrap{width:min(720px,100%);display:flex;flex-direction:column;align-items:center;margin:auto 0}
+.desktop .lockup{align-items:center;margin-top:0}
+.dcard{width:100%;display:grid;grid-template-columns:minmax(0,1fr) 200px;gap:28px;align-items:center;padding:28px;margin:0}
+.dcard h2{margin:0 0 10px;font-size:30px}
+.dcard .dim{margin:0 0 14px}
+.dcard .small{margin:0}
+.dcard .qr{width:200px;margin:0;padding:10px}
+.dwrap .credits{width:100%;align-items:center;border-top:0}
+@media(max-width:620px){.dcard{grid-template-columns:minmax(0,1fr);text-align:center}.dcard .qr{margin:0 auto}}
