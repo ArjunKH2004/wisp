@@ -192,7 +192,32 @@ function puff(c, at, len, f, vol = 1) {
   s.connect(lp); lp.connect(g); g.connect(c.destination); s.start(at); s.stop(at + len + 0.02);
 }
 const tune = (c, at, notes, step, o = {}) => notes.forEach((n, i) => n && blip(c, at + i * step, NOTE(n), o.len || step * 0.9, o));
+// The intro's ghoul: a stepped 8-bit wail (pitch snaps to semitones, volume flickers in steps) over a breathy hiss.
+// It plays through one gain node, so the landing can fade it out early when the intro is tapped away.
+let ghoulOut = null;
+function ghoul(c, at) {
+  const D = 2.7, STEP = 0.05, out = c.createGain(), pts = [[0, 48], [0.22, 60], [0.4, 55], [0.7, 66], [0.88, 62], [1, 57]];
+  out.gain.setValueAtTime(1, at); out.connect(c.destination); ghoulOut = out;
+  const curve = x => { let i = 0; while (i < pts.length - 2 && x > pts[i + 1][0]) i++; const [x0, m0] = pts[i], [x1, m1] = pts[i + 1]; const k = (x - x0) / (x1 - x0); return m0 + (m1 - m0) * (0.5 - Math.cos(Math.PI * k) / 2); };
+  const voice = (type, shift, vol) => {
+    const o = c.createOscillator(), g = c.createGain(); o.type = type;
+    for (let s = 0; s <= D; s += STEP) {
+      const x = s / D, wob = Math.sin(s * 2 * Math.PI * 5.5) * 0.7;
+      o.frequency.setValueAtTime(NOTE(Math.round(curve(x) + wob) + shift), at + s);
+      const env = Math.min(1, s / 0.35, (D - s) / 0.7), flick = (Math.floor(s / STEP) % 3 === 2) ? 0.55 : 1;
+      g.gain.setValueAtTime(Math.max(0.0001, SFX_VOL * vol * env * flick), at + s);
+    }
+    g.gain.setValueAtTime(0.0001, at + D);
+    o.connect(g); g.connect(out); o.start(at); o.stop(at + D + 0.05);
+  };
+  voice('square', 0, 0.45); voice('triangle', -12, 0.9);
+  const n = noise(c), bp = filt(c, 'bandpass', 700, 0.8), ng = c.createGain();
+  ng.gain.setValueAtTime(0.0001, at); ng.gain.exponentialRampToValueAtTime(SFX_VOL * 0.35, at + 0.6); ng.gain.exponentialRampToValueAtTime(0.0001, at + D);
+  n.connect(bp); bp.connect(ng); ng.connect(out); n.start(at); n.stop(at + D + 0.05);
+}
+function hushGhoul() { const c = actx, g = ghoulOut; ghoulOut = null; if (!c || !g) return; g.gain.cancelScheduledValues(c.currentTime); g.gain.setValueAtTime(g.gain.value, c.currentTime); g.gain.exponentialRampToValueAtTime(0.0001, c.currentTime + 0.15); }
 const SFX = {
+  ghoul,
   tap:     (c, t) => blip(c, t, NOTE(84), 0.03, { vol: 0.3 }),
   error:   (c, t) => tune(c, t, [45, 45], 0.09, { len: 0.07, vol: 0.6 }),
   join:    (c, t) => tune(c, t, [76, 81], 0.07, { type: 'triangle', vol: 0.9 }),
@@ -333,7 +358,12 @@ function buildHome() {
   $('#join').onclick = () => { const okName = nameOk(), c = $('#jc').value.toUpperCase().trim(); if (c.length !== 4) { fieldErr('jc', BAD_CODE); if (okName) $('#jc').focus(); return; } if (!okName) return; room = c; LS.set('room', c); connect(); startGeo(); };
   $('#create').onclick = () => { fieldErr('jc', ''); if (!nameOk()) return; room = null; creating = true; connect(); startGeo(); };
   $('#jc').onkeydown = e => { if (e.key === 'Enter') $('#join').click(); };
-  introWisp($('.home'), () => sfx('light'));
+  introWisp($('.home'), () => { hushGhoul(); sfx('light'); }, () => {
+    // Browsers only let a page make sound once it has been tapped (or the site was used before): try now, and
+    // play the ghoul only if sound is allowed while the wisp is still in the air.
+    const c = ac(), t0 = Date.now(); if (!c) return;
+    if (c.state === 'running') sfx('ghoul'); else c.resume().then(() => { if (Date.now() - t0 < 1200 && !$('.intro-done')) sfx('ghoul'); }).catch(() => {});
+  });
 }
 const BAD_CODE = 'Invalid Room Code. Enter correct code.';
 

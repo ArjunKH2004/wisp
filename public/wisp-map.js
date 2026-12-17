@@ -14,7 +14,7 @@ const WORDMARK = (h = 92, cls = '') => `<span class="wordmark ${cls}" style="--w
 // wordmark, which lights up as it lands; the rest of the screen fades in after. `root` holds a .lockup.
 // Once per page load; skipped with reduced motion; a tap anywhere finishes it at once.
 let introPlayed = false;
-function introWisp(root, onLand) {
+function introWisp(root, onLand, onStart) {
   const wm = root && root.querySelector('.lockup .wordmark'), slot = wm && wm.querySelector('.wmflame');
   if (!slot || introPlayed || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
   introPlayed = true;
@@ -26,6 +26,7 @@ function introWisp(root, onLand) {
     fly.style.width = px(r.width); fly.style.height = px(r.height);
     // a loose, wandering path that ends exactly on the flame's place above the i
     const path = [[W * 0.24, H + r.height, 0.4, 0], [W * 0.78, H * 0.7, 0.5, 0.26], [W * 0.2, H * 0.5, 0.6, 0.52], [r.left + r.width * 1.6, r.top + r.height * 1.2, 0.8, 0.78], [r.left, r.top, 1, 1]];
+    if (onStart) onStart();
     const anim = fly.animate(path.map(([x, y, sc, off], i) => ({ transform: `translate(${px(x)},${px(y)}) scale(${sc})`, opacity: i ? 1 : 0, offset: off, easing: 'ease-in-out' })), { duration: 2800, fill: 'forwards' });
     const land = () => {
       removeEventListener('pointerdown', skip, true);
