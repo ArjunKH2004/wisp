@@ -195,6 +195,25 @@ def icon_svg(sheet):
     return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" shape-rendering="crispEdges">'
             f'<rect width="{side}" height="{side}" fill="#090F1C"/><rect y="26" width="{side}" height="6" fill="#0E1A26"/>{glow}{"".join(rects)}</svg>\n')
 
+def favicons(sheet):
+    """Browser-tab icon: the first burning frame filling the whole icon, on a clear background, so it reads at 16 px.
+    favicon.svg is pixel for pixel; favicon.png is the same at 2x for browsers without SVG icons; apple-touch-icon.png
+    (home screen on iPhone) sits on the night sky, because iOS fills transparent corners with black."""
+    f0 = sheet.crop((0, 0, W, H)); f0 = f0.crop(f0.getbbox()); fw, fh = f0.size
+    # a one-pixel ink outline keeps the pale flame readable on light tab bars as well as dark ones
+    lined = Image.new('RGBA', (fw + 2, fh + 2), (0, 0, 0, 0)); ink = Image.new('RGBA', f0.size, (13, 21, 32, 255))
+    for dx, dy in [(0, 1), (2, 1), (1, 0), (1, 2), (0, 0), (2, 0), (0, 2), (2, 2)]: lined.paste(ink, (dx, dy), f0)
+    lined.alpha_composite(f0, (1, 1)); fw, fh = lined.size
+    side = max(fw, fh); ox, oy = (side - fw) // 2, side - fh
+    sq = Image.new('RGBA', (side, side), (0, 0, 0, 0)); sq.alpha_composite(lined, (ox, oy))
+    rects = ''.join(f'<rect x="{x}" y="{y}" width="1" height="1" fill="#{r:02X}{g:02X}{b:02X}"/>'
+                    for y in range(side) for x in range(side) for r, g, b, a in [sq.getpixel((x, y))] if a)
+    svg = f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {side} {side}" shape-rendering="crispEdges">{rects}</svg>\n'
+    png = sq.resize((side * 2, side * 2), Image.NEAREST)
+    k = 140 // fh; touch = Image.new('RGBA', (180, 180), (9, 15, 28, 255))
+    touch.alpha_composite(f0.resize((fw * k, fh * k), Image.NEAREST), ((180 - fw * k) // 2, (180 - fh * k) // 2))
+    return svg, png, touch
+
 def wordmark():
     """'wisp' with a dotless i, on a canvas with room above the i for the flame.
     The font is a 16-unit pixel grid, so size 80 puts each font pixel on 5x5 image pixels; the flame
@@ -253,6 +272,10 @@ if __name__ == '__main__':
     for name, im in icons().items():
         im.save(os.path.join(root, name + '.png'), optimize=True)
     with open(os.path.join(root, '..', 'icon.svg'), 'w') as f: f.write(icon_svg(sheets['wisp-flame']))
+    fsvg, fpng, ftouch = favicons(sheets['wisp-flame'])
+    with open(os.path.join(root, '..', 'favicon.svg'), 'w') as f: f.write(fsvg)
+    fpng.save(os.path.join(root, '..', 'favicon.png'), optimize=True)
+    ftouch.convert('RGB').save(os.path.join(root, '..', 'apple-touch-icon.png'), optimize=True)
     wm, (fx, fy) = wordmark(); wm.save(os.path.join(root, 'wordmark.png'), optimize=True)
     print('wordmark', wm.size, 'flame box: left %.4f%% top %.4f%% width %.4f%% height %.4f%%' % (100 * fx / wm.width, 100 * fy / wm.height, 200 * W / wm.width, 200 * H / wm.height))
     if len(sys.argv) > 1:
