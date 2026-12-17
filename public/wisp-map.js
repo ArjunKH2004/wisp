@@ -5,13 +5,16 @@ const M_LAT = 110540, mLng = lat => 111320 * Math.cos(lat * Math.PI / 180);
 const offset = (p, dx, dy) => ({ lat: p.lat + dy / M_LAT, lng: p.lng + dx / mLng(p.lat) });
 const circle = (c, r, n = 72) => { const pts = []; for (let i = 0; i <= n; i++) { const a = i / n * 2 * Math.PI, p = offset(c, Math.cos(a) * r, Math.sin(a) * r); pts.push([p.lng, p.lat]); } return pts; };
 const FLAME = 'M38 6C40 15 50 21 50 33.5A12 12 0 0 1 26 33.5C26 25 33 22 34 15C35.5 19 37 21 38 6Z';
-const LOGO = (size = 44) => `<svg width="${size}" height="${size}" viewBox="0 0 64 64" aria-hidden="true"><defs><radialGradient id="wl" cx="50%" cy="68%" r="62%"><stop offset="0" stop-color="#E3F5FF"/><stop offset=".45" stop-color="#9DEBFA"/><stop offset="1" stop-color="#A8F5D2"/></radialGradient></defs><ellipse cx="38" cy="31" rx="20" ry="22" fill="#9DEBFA" opacity=".12"/><path d="${FLAME}" fill="url(#wl)"/><circle cx="20" cy="47" r="3.6" fill="#A8F5D2" opacity=".5"/><circle cx="12.5" cy="53.5" r="2.4" fill="#A8F5D2" opacity=".3"/><circle cx="7" cy="58.5" r="1.5" fill="#A8F5D2" opacity=".16"/></svg>`;
+// The brand mark is the burning pixel flame (sprite sheet in /sprites, styled by .pxflame).
+const LOGO = (size = 44) => `<span class="pxflame logo" style="--s:${size}px" aria-hidden="true"></span>`;
 
 const STYLE = 'https://tiles.openfreemap.org/styles/fiord';
 const BLANK = { version: 8, sources: {}, layers: [{ id: 'bg', type: 'background', paint: { 'background-color': '#111D32' } }] };
 const EMPTY = { type: 'FeatureCollection', features: [] };
-function makeMap(el, center, zoom) {
-  const map = new maplibregl.Map({ container: el, style: STYLE, center: [center.lng, center.lat], zoom, attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false });
+// pixel: map pixels per CSS pixel. Below the screen's own density the canvas is scaled up without smoothing
+// (.maplibregl-canvas is image-rendering: pixelated), which gives the map the same chunky grid as the rest of WISP.
+function makeMap(el, center, zoom, pixel = 1) {
+  const map = new maplibregl.Map({ container: el, style: STYLE, center: [center.lng, center.lat], zoom, pixelRatio: Math.min(pixel, window.devicePixelRatio || 1), attributionControl: { compact: true }, pitchWithRotate: false, dragRotate: false });
   map.touchZoomRotate.disableRotation();
   map._ov = {};
   map.on('style.load', () => {

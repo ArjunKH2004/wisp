@@ -23,6 +23,8 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 | Game rooms (`src/rooms.js`, `rooms/`) | A small Cloudflare Worker named `wisp-rooms`. Each room is a Durable Object (SQLite-backed) that uses WebSocket hibernation and alarms for the game clock |
 | Clips and SOS recordings | Stored in each room's Durable Object (SQLite), split into 1 MB parts. No R2 and no card needed |
 
+**Look:** everything is pixel art. Wisps are animated pixel flames, drawn frame by frame in sprite sheets (`public/sprites/`), and the map is drawn at low resolution and scaled up without smoothing. `tools/make-sprites.py` (Python with Pillow) redraws every sprite and `public/icon.svg`; run it after changing a colour or a frame. Fonts and their licences are listed in `public/fonts/FONTS.txt`. The emergency-contact page (`live.html`) stays in a plain system font so it is easy to read in a hurry.
+
 `src/game.js` holds the game rules. Players only ever see the pages.dev address. The rooms Worker has no public URL of its own, because Pages can use a Durable Object but can't host one.
 
 ## Deploy to Cloudflare from GitHub (free)

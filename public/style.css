@@ -1,7 +1,12 @@
-/* WISP · Stay Unseen. — visual identity: the will-o'-the-wisp.
-   Wisps (hiders) are marsh lights: a cyan core with a pale mint edge, flickering softly in a low mist.
+/* WISP · Stay Unseen. — visual identity: the will-o'-the-wisp, drawn in pixels.
+   Wisps (hiders) are marsh lights: pixel flames with a white-hot core and a cyan-mint body, burning frame by frame.
+   Everything else follows the same grid: pixel fonts, square notched corners, flat colour, hard bevels.
    Wanderers (seekers) carry no light: moonlight outlines. Green = safe. Red = SOS and danger. */
-@font-face{font-family:"Karumbi";src:url(fonts/karumbi.woff2) format("woff2");font-weight:400;font-display:swap;size-adjust:135%}
+/* Type is pixel fonts: a console face for display, numbers and labels; a small handheld-game face for body text.
+   Both draw small for their size, so size-adjust brings them up to the sizes used below. */
+@font-face{font-family:"WISP Display";src:url(fonts/display.woff2) format("woff2");font-display:swap;size-adjust:125%}
+@font-face{font-family:"WISP Body";src:url(fonts/body.woff2) format("woff2");font-display:swap;size-adjust:150%}
+@font-face{font-family:"WISP Symbols";src:url(fonts/pixelify.woff2) format("woff2");font-display:swap;unicode-range:U+00B7,U+2014,U+2026,U+2190-2193,U+2122}
 :root{
   color-scheme:dark;
   /* palette */
@@ -17,11 +22,14 @@
   --mint-glow:rgba(168,245,210,.22);--mist:rgba(168,245,210,.06);
   --wisp:radial-gradient(circle at 50% 68%,#E3F5FF 0,var(--cyan) 42%,var(--mint) 100%);
   /* type */
-  --f-display:"Karumbi",Inter,system-ui,sans-serif;
-  --f-ui:Inter,system-ui,-apple-system,"Segoe UI",sans-serif;
-  --f-mono:"IBM Plex Mono",ui-monospace,SFMono-Regular,Menlo,monospace;
+  --f-display:"WISP Display","WISP Symbols",ui-monospace,monospace;
+  --f-ui:"WISP Body","WISP Symbols",system-ui,sans-serif;
+  --f-mono:"WISP Display","WISP Symbols",ui-monospace,monospace;
   /* shape and spacing */
-  --r-s:8px;--r-m:12px;--r-l:16px;--r-pill:999px;
+  --r-s:0;--r-m:0;--r-l:0;--r-pill:0;
+  /* square corners with one pixel step cut out: the pixel version of a rounded box */
+  --notch:polygon(0 3px,3px 3px,3px 0,calc(100% - 3px) 0,calc(100% - 3px) 3px,100% 3px,100% calc(100% - 3px),calc(100% - 3px) calc(100% - 3px),calc(100% - 3px) 100%,3px 100%,3px calc(100% - 3px),0 calc(100% - 3px));
+  --bevel:inset 0 -3px 0 rgba(0,0,0,.32),inset 0 3px 0 rgba(255,255,255,.1);
   --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:24px;
   /* motion */
   --t-fast:120ms;--t-med:220ms;--ease:cubic-bezier(.2,.7,.2,1);
@@ -31,9 +39,6 @@ html,body{height:100%;margin:0}
 body{background:var(--bg);color:var(--ink);font:400 16px/1.5 var(--f-ui);overflow:hidden;-webkit-tap-highlight-color:transparent;
   background-image:radial-gradient(140% 38% at 50% 108%,var(--mist) 0%,rgba(168,245,210,0) 70%),radial-gradient(120% 60% at 50% -10%,#14243D 0%,rgba(20,36,61,0) 60%);font-feature-settings:"cv11","ss01"}
 [hidden]{display:none!important}
-/* Karumbi has one hairline weight: a thin stroke gives it enough body to read on a phone at night. */
-h1,h2,.tag,.badge,.big,.drawn{-webkit-text-stroke:.7px currentColor;paint-order:stroke fill}
-#sos h2{-webkit-text-stroke:0}
 
 /* ---------- type ---------- */
 h1{font:400 44px/1.05 var(--f-display);letter-spacing:.01em;margin:0 0 var(--s2)}
@@ -222,3 +227,78 @@ button[aria-pressed=true]:not(.talk):not(.rec){border-color:var(--cyan);color:va
 @keyframes rise{from{opacity:0;transform:translateY(6px)}}
 @keyframes drop{from{opacity:0;transform:translate(-50%,-6px)}}
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+
+/* ================= pixel layer =================
+   Square, notched boxes; 2px borders; flat fills with a hard bevel; sprites for everything on the map.
+   Sprite sheets are one row of frames: animating background-position from 0 to 800%/7 in 8 steps
+   lands exactly on each of the 8 frames. */
+body{font-synthesis:none;-webkit-font-smoothing:none;font-smooth:never}
+h1,h2,.tag,.badge,.big,.drawn,.code,.bigcode{text-shadow:2px 2px 0 rgba(0,0,0,.45)}
+h3{font-family:var(--f-display);font-size:16px;letter-spacing:.04em;text-transform:uppercase;color:var(--cyan)}
+button,.btn{border-width:2px;clip-path:var(--notch);box-shadow:var(--bevel);transition:none}
+button:active:not(:disabled),.btn:active{transform:translateY(2px);box-shadow:inset 0 3px 0 rgba(0,0,0,.32)}
+.go{font-family:var(--f-display);font-size:18px;letter-spacing:.06em;text-transform:uppercase}
+input,select{border-width:2px;clip-path:var(--notch);box-shadow:inset 0 3px 0 rgba(0,0,0,.35)}
+input[type=range]{clip-path:none;box-shadow:none}
+.card,.pl,.err,.livebox,.slog div,.caughts div,.tvlink,.minimap,.banner,.toast{border-width:2px;clip-path:var(--notch)}
+.toast{box-shadow:none;font-family:var(--f-display)}
+.seg,.step{border-width:2px;clip-path:var(--notch)}
+.seg button,.step button{clip-path:none;box-shadow:none}
+.seg button[aria-pressed=true]{box-shadow:var(--bevel)}
+.chip{border-width:2px;font-size:13px;clip-path:var(--notch)}
+.role{font-family:var(--f-display);font-size:12px;letter-spacing:.1em;padding:5px 9px}
+.role.hider,.badge.hider{background:var(--cyan);box-shadow:var(--bevel)}
+.badge{border:0;clip-path:var(--notch);box-shadow:var(--bevel);text-shadow:none}
+.badge.seeker{border:2px solid var(--moon);box-shadow:none}
+.quitb{border-width:2px}
+.pl i,.livebox i{border-radius:0;box-shadow:none}
+.track{border-width:2px;height:14px}
+.track span{top:2px;bottom:2px;box-shadow:none}
+.track .hider{background:repeating-linear-gradient(90deg,var(--cyan) 0 6px,var(--mint) 6px 8px)}
+.modal .qr,.desktop .qr{clip-path:var(--notch);box-shadow:none}
+.scanner{border-width:2px}.scanner::after{border-radius:0;border-width:3px;border-style:dashed}
+.big.hiders{text-shadow:3px 3px 0 #0B4250}
+.banner{border-left-width:6px}
+#sos{border-top-width:4px}
+.home{background:
+  radial-gradient(140% 30% at 50% 104%,rgba(168,245,210,.07),transparent 70%),
+  linear-gradient(rgba(157,235,250,.55),rgba(157,235,250,.55)) 18% 9%/3px 3px no-repeat,
+  linear-gradient(rgba(227,245,255,.4),rgba(227,245,255,.4)) 72% 5%/2px 2px no-repeat,
+  linear-gradient(rgba(157,235,250,.35),rgba(157,235,250,.35)) 86% 16%/3px 3px no-repeat,
+  linear-gradient(rgba(227,245,255,.3),rgba(227,245,255,.3)) 34% 3%/2px 2px no-repeat,
+  linear-gradient(rgba(157,235,250,.25),rgba(157,235,250,.25)) 58% 13%/2px 2px no-repeat}
+
+/* the animated flame: brand mark, map lights and anywhere a wisp is drawn */
+.pxflame{display:inline-block;flex:none;width:24px;height:36px;background:url(/sprites/wisp-flame.png) 0 0/800% 100% no-repeat;
+  image-rendering:pixelated;animation:burn .8s steps(8) infinite;filter:drop-shadow(0 0 6px rgba(157,235,250,.55))}
+.pxflame.s2{animation-duration:.9s;animation-delay:-.3s}.pxflame.s3{animation-duration:.72s;animation-delay:-.5s}
+@keyframes burn{to{background-position:114.2857% 0}}
+.brand .pxflame{width:calc(var(--s,44px) * .667);height:var(--s,44px)}
+
+/* sharp, chunky map: draw it at one pixel per CSS pixel and scale it up without smoothing */
+.maplibregl-canvas{image-rendering:pixelated}
+
+/* map markers as sprites, shown at 2 screen pixels per sprite pixel */
+.mk .lb{font-family:var(--f-display);font-size:12px;border-width:2px;clip-path:var(--notch)}
+.mk .dot,.tri,.ping,.sosd,.resp,.startpin{border:0;border-radius:0;box-shadow:none;transform:none;background:center/100% 100% no-repeat;image-rendering:pixelated}
+.dot.light{width:24px;height:36px;margin-top:0;background:url(/sprites/wisp-flame.png) 0 0/800% 100% no-repeat;animation:burn .8s steps(8) infinite;filter:drop-shadow(0 0 6px rgba(157,235,250,.6))}
+.maplibregl-marker:nth-child(3n) .light{animation-duration:.9s;animation-delay:-.3s}.maplibregl-marker:nth-child(3n+1) .light{animation-duration:.72s;animation-delay:-.5s}
+.light.dark{animation:none;filter:grayscale(1) brightness(.8);opacity:.6;background-color:transparent}
+.mk .caughtd{width:16px;height:22px;background-image:url(/sprites/caught.png);opacity:.8}
+.mk .medot{width:24px;height:24px;background-image:url(/sprites/you.png)}
+.tri{width:22px;height:22px;margin-top:0;background-image:url(/sprites/wander.png);filter:drop-shadow(2px 2px 0 rgba(9,15,28,.8))}
+.ping{width:28px;height:28px;background-image:url(/sprites/ping.png)}
+.ping.pen{background-image:url(/sprites/ping-red.png);background-color:transparent}
+.ping::before{display:none}
+.ping.new::after{inset:0;border-radius:0;border:2px solid var(--cyan);animation:signal 1.4s steps(5) 1 forwards}
+.ping.pen::after{border-color:var(--red)}
+.sosd{width:36px;height:36px;background:url(/sprites/sos.png) 0 0/200% 100% no-repeat;image-rendering:pixelated;animation:blink2 .8s steps(1) infinite}
+@keyframes blink2{50%{background-position:100% 0}}
+.resp{width:16px;height:16px;background-image:url(/sprites/resp.png)}
+.startpin{width:30px;height:30px;font-size:0;color:transparent;background-image:url(/sprites/start.png)}
+
+/* SOS button: a pixel circle */
+.sosb{border-radius:0;box-shadow:none;font-family:var(--f-display);font-size:15px;
+  clip-path:polygon(30% 0,70% 0,70% 6%,82% 6%,82% 12%,88% 12%,88% 18%,94% 18%,94% 30%,100% 30%,100% 70%,94% 70%,94% 82%,88% 82%,88% 88%,82% 88%,82% 94%,70% 94%,70% 100%,30% 100%,30% 94%,18% 94%,18% 88%,12% 88%,12% 82%,6% 82%,6% 70%,0 70%,0 30%,6% 30%,6% 18%,12% 18%,12% 12%,18% 12%,18% 6%,30% 6%)}
+.sosb span{border-radius:0;clip-path:inherit}
+.recenter{border-width:2px}

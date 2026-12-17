@@ -3,7 +3,7 @@
 // shows who is still glowing, and big pop-ups mark every catch, zone change and other major moment.
 (() => {
 'use strict';
-const { LOGO, FLAME, makeMap, drawZones } = window.WISP;
+const { LOGO, makeMap, drawZones } = window.WISP;
 const $ = s => document.querySelector(s);
 const tv = $('#tv');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
@@ -12,7 +12,8 @@ const store = { get() { try { return JSON.parse(localStorage.getItem('wisp:tv'))
   set(v) { try { localStorage.setItem('wisp:tv', JSON.stringify(v)); } catch (e) {} }, del() { try { localStorage.removeItem('wisp:tv'); } catch (e) {} } };
 const cleanCode = s => String(s || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 4);
 const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
-const flame = (cls = '') => `<svg class="fl ${cls}" viewBox="20 2 36 46" aria-hidden="true"><path d="${FLAME}"/></svg>`;
+// Pixel sprites (see /sprites and tools/make-sprites.py): a burning flame, or the grey outline of one that went out.
+const flame = (cls = '') => cls === 'dead' ? '<span class="fl pxdead" aria-hidden="true"></span>' : `<span class="fl pxflame ${cls}" aria-hidden="true"></span>`;
 const names = list => list.length <= 1 ? list.join('') : list.slice(0, -1).join(', ') + ' and ' + list[list.length - 1];
 
 /* ================= linking ================= */
@@ -88,7 +89,7 @@ function build() {
     <aside class="panel" id="panel"></aside>
   </div>`;
   const c = S.settings.area || { lat: 20, lng: 0 };
-  map = makeMap($('#map'), c, S.settings.area ? 15 : 1.5);
+  map = makeMap($('#map'), c, S.settings.area ? 15 : 1.5, 0.5);
   ['dragPan', 'scrollZoom', 'boxZoom', 'keyboard', 'doubleClickZoom', 'touchZoomRotate'].forEach(h => map[h] && map[h].disable());
   const el = document.createElement('div'); el.className = 'startpin'; el.innerHTML = '<span>Start</span><i>★</i>';
   startMk = new maplibregl.Marker({ element: el, anchor: 'bottom' });
@@ -292,11 +293,11 @@ function note(text, kind = '') {
   $('#mini').appendChild(el); setTimeout(() => { el.classList.add('bye'); setTimeout(() => el.remove(), 500); }, 3800);
 }
 const ART = {
-  catch: `<div class="snuff">${flame('lit')}<i></i><i></i><i></i></div>`,
+  catch: '<div class="snuff"><span class="pxsnuff"></span></div>',
   shrink: '<div class="rings"><i></i><i></i></div>',
   closed: '<div class="rings done"><i></i></div>',
   out: '<div class="lantern"><i></i></div>',
-  start: `<div class="spark">${flame('lit')}${flame('lit')}${flame('lit')}</div>`,
+  start: `<div class="spark">${flame('s2')}${flame('lit')}${flame('s3')}</div>`,
   safe: '<div class="ok">✓</div>',
 };
 
