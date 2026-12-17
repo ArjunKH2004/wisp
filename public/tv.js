@@ -49,7 +49,7 @@ function setup(msg) {
 function connect() {
   clearTimeout(retryT); disconnect();
   if (!built) { tv.className = 'setup'; tv.innerHTML = `<div class="card"><div class="lockup">${WORDMARK(92)}<p class="tag">Connecting…</p></div></div>`; }
-  const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?room=' + link.room);
+  const sock = ws = new WebSocket(WISP.WS_ROOT + 'ws?room=' + link.room);
   sock.onopen = () => sock.send(JSON.stringify({ t: 'tv', key: link.key }));
   sock.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onMsg(m); };
   sock.onclose = e => {
@@ -245,11 +245,11 @@ function update() {
 function panel(c) {
   const g = S.game, st = S.state, P = S.players;
   if (st === 'lobby') {
-    const url = location.origin + '/?join=' + S.code;
+    const url = WISP.ROOT + '?join=' + S.code;
     const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
     const s = S.settings;
     put('panel', `<div class="sec join"><div class="lbl">Join on your phone</div><div class="code">${esc(S.code)}</div>
-      <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div><p class="dim">${esc(location.host)} · room code ${esc(S.code)}</p></div>
+      <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div><p class="dim">${esc(WISP.SHOW_ROOT)} · room code ${esc(S.code)}</p></div>
       <div class="sec"><div class="lbl">In the room · ${P.length}/15</div><div class="roster lobby">${P.map(p => `<div class="pl${p.online ? '' : ' off'}" data-n="${esc(p.name)}"><i></i>${esc(p.name)}${p.host ? '<small>host</small>' : ''}</div>`).join('')}</div></div>
       <div class="sec"><div class="lbl">This game</div><p>${s.seekers} wanderer${s.seekers > 1 ? 's' : ''}, drawn at random · ${s.lenMin} min · a glimpse every ${s.pingMin} min${s.night ? ' · night mode, wisps in pairs' : ''}</p><p class="dim">Waiting for ${esc(host())} to start.</p></div>`);
     markNew();

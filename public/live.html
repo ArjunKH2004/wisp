@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
 <title>Live location (SOS)</title>
-<link rel="stylesheet" href="/vendor/maplibre-gl.css">
+<link rel="stylesheet" href="../vendor/maplibre-gl.css">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@500&family=Inter:wght@400;500;600&display=swap" rel="stylesheet">
 <style>
@@ -36,7 +36,7 @@ img{width:100%;max-height:240px;object-fit:cover;border-radius:10px;display:bloc
   <p class="small">You got this link because someone listed you as an emergency contact in a game of WISP (real-world hide and seek). It updates every few seconds and stops working an hour after the SOS ends. The number to call is <span id="num">112</span>; if you're in another country, use your local emergency number.</p>
   <p class="mark">WISP · Stay Unseen.</p>
 </div>
-<script src="/vendor/maplibre-gl.js"></script>
+<script src="../vendor/maplibre-gl.js"></script>
 <script>
 {
 const token = location.pathname.split('/').pop();
@@ -52,7 +52,7 @@ function ensureMap(ll) {
 }
 async function poll() {
   try {
-    const r = await fetch('/api/live/' + encodeURIComponent(token), { cache: 'no-store' });
+    const r = await fetch('../api/live/' + encodeURIComponent(token), { cache: 'no-store' });
     const d = await r.json();
     if (!r.ok) { $('title').textContent = 'This link has expired'; $('sub').textContent = d.error || ''; return; }
     $('title').textContent = d.active ? `SOS: ${d.name} needs help` : `${d.name}'s SOS has ended`;
@@ -63,7 +63,7 @@ async function poll() {
       $('sub').textContent = `Location updated ${ago(Date.now() - d.loc.at)}${d.loc.acc ? ` · accurate to about ${d.loc.acc} m` : ''}`;
       $('gmaps').href = `https://www.google.com/maps/search/?api=1&query=${d.loc.lat},${d.loc.lng}`;
     } else $('sub').textContent = 'Waiting for their location…';
-    if (d.hasFrame) { $('frame').src = `/api/live/${encodeURIComponent(token)}/frame.jpg?t=${Date.now()}`; $('frame').hidden = false; }
+    if (d.hasFrame) { $('frame').src = `../api/live/${encodeURIComponent(token)}/frame.jpg?t=${Date.now()}`; $('frame').hidden = false; }
     if (!d.active) return;
   } catch (e) { $('sub').textContent = 'Connection problem. Retrying…'; }
   setTimeout(poll, 3000);

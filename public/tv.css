@@ -82,7 +82,7 @@ body.idle .fsb{opacity:0}
 .conn{position:absolute;right:var(--sp-3);bottom:var(--sp-3);z-index:var(--z-sos);padding:var(--sp-1) var(--sp-2);font:var(--type-label);background:var(--c-wander);color:var(--c-on-accent);clip-path:var(--notch)}
 .startpin{display:flex;flex-direction:column;align-items:center;gap:var(--px2)}
 .startpin span{padding:0 var(--sp-1);font:var(--type-label);background:var(--c-scrim);clip-path:var(--notch)}
-.startpin i{width:var(--icon-l);height:var(--icon-l);font-size:0;color:transparent;background:url(/sprites/start.png) center/100% 100% no-repeat;image-rendering:pixelated}
+.startpin i{width:var(--icon-l);height:var(--icon-l);font-size:0;color:transparent;background:url(sprites/start.png) center/100% 100% no-repeat;image-rendering:pixelated}
 .maplibregl-ctrl-attrib{font:var(--type-caption)}
 .maplibregl-ctrl-attrib.maplibregl-compact{background:var(--c-scrim)!important;color:var(--c-text-faint)}
 .maplibregl-ctrl-attrib a{color:var(--c-text-dim)!important}
@@ -91,7 +91,7 @@ body.idle .fsb{opacity:0}
 
 /* ---- flames: one 16 x 24 sprite, always at a whole-number scale ---- */
 .fl{display:block;flex:none;width:var(--icon-m);height:calc(var(--icon-m) * 3 / 2);image-rendering:pixelated}
-.pxdead{background:url(/sprites/caught.png) center/contain no-repeat;image-rendering:pixelated;opacity:.7}
+.pxdead{background:url(sprites/caught.png) center/contain no-repeat;image-rendering:pixelated;opacity:.7}
 .roster .w:nth-child(2n) .pxflame,.who:nth-child(2n) .pxflame{animation-duration:calc(var(--frame) * 10);animation-delay:calc(var(--frame) * -4)}
 .roster .w:nth-child(3n) .pxflame,.who:nth-child(3n) .pxflame{animation-duration:calc(var(--frame) * 6);animation-delay:calc(var(--frame) * -2)}
 
@@ -103,13 +103,13 @@ body.idle .fsb{opacity:0}
 .who i{display:block;width:var(--icon-l);height:var(--icon-l);background:center/100% 100% no-repeat;image-rendering:pixelated}
 .who.wisp .lb{color:var(--c-wisp)}
 .who.wand .lb{color:var(--c-wander)}
-.who.wand i{background-image:url(/sprites/wander.png);filter:drop-shadow(var(--px2) var(--px2) 0 var(--c-shadow))}
+.who.wand i{background-image:url(sprites/wander.png);filter:drop-shadow(var(--px2) var(--px2) 0 var(--c-shadow))}
 .who.gone .lb{color:var(--c-text-dim)}
-.who.gone i{width:var(--icon-m);height:calc(var(--icon-m) * 3 / 2);background-image:url(/sprites/caught.png);opacity:.8}
+.who.gone i{width:var(--icon-m);height:calc(var(--icon-m) * 3 / 2);background-image:url(sprites/caught.png);opacity:.8}
 .who.lobby .lb{color:var(--c-wander)}
-.who.lobby i{width:var(--icon-s);height:var(--icon-s);background-image:url(/sprites/dot.png);filter:var(--glow-wisp)}
+.who.lobby i{width:var(--icon-s);height:var(--icon-s);background-image:url(sprites/dot.png);filter:var(--glow-wisp)}
 .who.sos .lb{background:var(--c-danger);border-color:var(--c-danger);color:var(--c-on-accent)}
-.who.sos i{width:var(--icon-xl);height:var(--icon-xl);background:url(/sprites/sos.png) 0 0/200% 100% no-repeat;animation:blink2 calc(var(--frame) * 8) steps(2) infinite}
+.who.sos i{width:var(--icon-xl);height:var(--icon-xl);background:url(sprites/sos.png) 0 0/200% 100% no-repeat;animation:blink2 calc(var(--frame) * 8) steps(2) infinite}
 .who.dark{opacity:.56}.who.dark .fl{animation:none;filter:grayscale(1)}
 
 /* ---- side panel ---- */
@@ -129,7 +129,7 @@ body.idle .fsb{opacity:0}
 .roster span{overflow:hidden;text-overflow:ellipsis}
 .roster small{font:var(--type-caption);color:var(--c-text-faint)}
 .w.out span{color:var(--c-text-faint);text-decoration:line-through;text-decoration-thickness:var(--px)}
-.k i{flex:none;width:var(--icon-m);height:var(--icon-m);background:url(/sprites/wander.png) center/100% 100% no-repeat;image-rendering:pixelated}
+.k i{flex:none;width:var(--icon-m);height:var(--icon-m);background:url(sprites/wander.png) center/100% 100% no-repeat;image-rendering:pixelated}
 .k.out{color:var(--c-text-faint)}.k.out i{opacity:.44;filter:grayscale(1)}
 .feed{flex:1;display:flex;flex-direction:column;gap:var(--px2);overflow:hidden;font:var(--type-caption);color:var(--c-text-dim)}
 .feed>div:not(.lbl){display:flex;gap:var(--sp-1)}
@@ -186,14 +186,14 @@ body.idle .fsb{opacity:0}
 .art .fl,.pxsnuff{width:calc(var(--icon-xl) + var(--icon-s));height:calc((var(--icon-xl) + var(--icon-s)) * 3 / 2)}
 .snuff{display:grid;place-items:center;width:100%;height:100%}
 /* caught: the snuff sheet plays once (flare, gutter, ember, smoke) and holds on the last wisp of smoke */
-.pxsnuff{display:block;background:url(/sprites/wisp-snuff.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;filter:var(--glow-wisp);animation:sheet calc(var(--frame) * 12) calc(var(--frame) * 8) var(--step-sprite) both}
+.pxsnuff{display:block;background:url(sprites/wisp-snuff.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;filter:var(--glow-wisp);animation:sheet calc(var(--frame) * 12) calc(var(--frame) * 8) var(--step-sprite) both}
 /* zone rings: notched squares, the pixel version of a circle */
 .rings{position:relative;width:100%;height:100%}
 .rings i{position:absolute;inset:0;border:var(--px2) solid var(--c-wisp);clip-path:var(--notch)}
 .rings i:nth-child(2){inset:26%;border:var(--px2) dashed var(--c-wander)}
 .rings:not(.done) i:first-child{animation:close calc(var(--frame) * 28) calc(var(--frame) * 4) steps(8) both}
 .rings.done i{inset:22%;animation:settle calc(var(--frame) * 12) var(--step-ui) both}
-.lantern i{width:var(--icon-xl);height:var(--icon-xl);background:url(/sprites/wander.png) center/100% 100% no-repeat;image-rendering:pixelated;animation:hop calc(var(--frame) * 8) steps(2) infinite}
+.lantern i{width:var(--icon-xl);height:var(--icon-xl);background:url(sprites/wander.png) center/100% 100% no-repeat;image-rendering:pixelated;animation:hop calc(var(--frame) * 8) steps(2) infinite}
 .spark{display:flex;align-items:flex-end;justify-content:center;gap:var(--sp-1);width:100%;height:100%}
 .spark .fl{width:var(--icon-l);height:calc(var(--icon-l) * 3 / 2);animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite,rise calc(var(--frame) * 12) var(--step-ui) both}
 .spark .fl:nth-child(2){width:var(--icon-xl);height:calc(var(--icon-xl) * 3 / 2);animation-delay:calc(var(--frame) * -4),calc(var(--frame) * 2)}

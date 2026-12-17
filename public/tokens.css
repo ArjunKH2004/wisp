@@ -6,9 +6,9 @@
    - The TV (tv.css) swaps the type and space values for bigger ones at its breakpoints;
      the token names and roles stay the same. */
 
-@font-face{font-family:"WISP Display";src:url(/fonts/display.woff2) format("woff2");font-display:swap}
-@font-face{font-family:"WISP Body";src:url(/fonts/body.woff2) format("woff2");font-display:swap}
-@font-face{font-family:"WISP Symbols";src:url(/fonts/pixelify.woff2) format("woff2");font-display:swap;unicode-range:U+00B7,U+2014,U+2026,U+2190-2193,U+2122}
+@font-face{font-family:"WISP Display";src:url(fonts/display.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"WISP Body";src:url(fonts/body.woff2) format("woff2");font-display:swap}
+@font-face{font-family:"WISP Symbols";src:url(fonts/pixelify.woff2) format("woff2");font-display:swap;unicode-range:U+00B7,U+2014,U+2026,U+2190-2193,U+2122}
 
 :root{
   color-scheme:dark;
@@ -119,16 +119,16 @@ body{background:var(--bg-night),var(--c-bg);color:var(--c-text);font:var(--type-
 .maplibregl-canvas{image-rendering:pixelated}
 
 /* ---- sprites: one row of 8 frames; steps(8,jump-none) from 0 to 100% shows each frame for 1/8 of the time ---- */
-.pxflame{background:url(/sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite;filter:var(--glow-wisp)}
+.pxflame{background:url(sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite;filter:var(--glow-wisp)}
 .pxflame.s2{animation-duration:calc(var(--frame) * 10);animation-delay:calc(var(--frame) * -4)}
 .pxflame.s3{animation-duration:calc(var(--frame) * 6);animation-delay:calc(var(--frame) * -2)}
 @keyframes sheet{to{background-position:100% 0}}
 @keyframes blink2{50%{background-position:100% 0}}
 
 /* ---- wordmark: "wisp" with the flame as the dot of the i. Sprite 146 x 92; flame box at 34,0, 32 x 48 ---- */
-.wordmark{position:relative;display:inline-block;flex:none;height:var(--wm-h,92px);aspect-ratio:146/92;background:url(/sprites/wordmark.png) 0 0/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}
-.wmflame{position:absolute;left:calc(100% * 34 / 146);top:0;width:calc(100% * 32 / 146);height:calc(100% * 48 / 92);background:url(/sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite}
-.wordmark.out .wmflame{background-image:url(/sprites/wisp-snuff.png);animation:sheet calc(var(--frame) * 12) calc(var(--frame) * 4) var(--step-sprite) both}
+.wordmark{position:relative;display:inline-block;flex:none;height:var(--wm-h,92px);aspect-ratio:146/92;background:url(sprites/wordmark.png) 0 0/100% 100% no-repeat;image-rendering:pixelated;filter:drop-shadow(var(--text-shadow))}
+.wmflame{position:absolute;left:calc(100% * 34 / 146);top:0;width:calc(100% * 32 / 146);height:calc(100% * 48 / 92);background:url(sprites/wisp-flame.png) 0 0/800% 100% no-repeat;image-rendering:pixelated;animation:sheet calc(var(--frame) * 8) var(--step-sprite) infinite}
+.wordmark.out .wmflame{background-image:url(sprites/wisp-snuff.png);animation:sheet calc(var(--frame) * 12) calc(var(--frame) * 4) var(--step-sprite) both}
 .lockup{display:flex;flex-direction:column;align-items:center;gap:var(--sp-1);margin:0 0 var(--sp-3)}
 .lockup .tag{margin:0;font:var(--type-tagline);color:var(--c-wisp)}
 .center .lockup,.lockup.center{align-items:center}

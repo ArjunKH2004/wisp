@@ -97,5 +97,10 @@ function drawZones(map, zone, next, nogo) {
   setData(map, 'nogo', fc((nogo || []).map(n => poly([circle(n, n.r, 40)]))));
 }
 
-window.WISP = { M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
+// Where the app lives (https://wisp-68o.pages.dev/ or https://kharjun.com/wisp/): every link, socket and
+// fetch is built from it, so the same files work at a domain's root or under a path.
+const ROOT = new URL('.', document.currentScript.src).href;
+const WS_ROOT = ROOT.replace(/^http/, 'ws');
+const SHOW_ROOT = ROOT.replace(/^https?:\/\//, '').replace(/\/$/, '');
+window.WISP = { ROOT, WS_ROOT, SHOW_ROOT, M_LAT, mLng, offset, circle, FLAME, WORDMARK, introWisp, CREDITS, STYLE, BLANK, EMPTY, makeMap, setData, poly, line, fc, nightMap, drawZones };
 })();

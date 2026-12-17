@@ -2,6 +2,8 @@
 // in Wrangler (the same runtime as production, with Durable Objects simulated on disk).
 const { chromium } = require('playwright');
 const { spawn } = require('child_process');
+const SUBPATH = !!process.env.WISP_SUBPATH;
+const APP = SUBPATH ? 'http://127.0.0.1:3113/wisp/' : 'http://127.0.0.1:3111/';
 const path = require('path');
 const fs = require('fs');
 const os = require('os');
@@ -33,10 +35,18 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
     try { if ((await fetch('http://127.0.0.1:3111/api/reel?room=TEST')).ok) break; } catch (e) {}
     if (i > 120) throw new Error('Wrangler did not start'); await sleep(500);
   }
+  if (SUBPATH && !process.env.PROXY_CONFIG) throw new Error('WISP_SUBPATH needs PROXY_CONFIG');
+  if (SUBPATH) { // WISP_SUBPATH=1: run through the kharjun.com proxy Worker, so the app lives under /wisp/
+    procs.push(run(['dev', '--config', process.env.PROXY_CONFIG, '--port', '3113', '--inspector-port', '9313', '--ip', '127.0.0.1', '--var', 'TARGET:http://127.0.0.1:3111']));
+    for (let i = 0; ; i++) {
+      try { if ((await fetch(APP + 'api/reel?room=TEST')).ok) break; } catch (e) {}
+      if (i > 120) throw new Error('The proxy Worker did not start'); await sleep(500);
+    }
+  }
   const browser = await chromium.launch({ args: ['--use-fake-ui-for-media-stream', '--use-fake-device-for-media-stream'] });
   { // a desktop browser is asked to open the game on a phone
     const dp = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
-    await dp.goto('http://127.0.0.1:3111/'); await dp.waitForSelector('.desktop .qr svg');
+    await dp.goto(APP + ''); await dp.waitForSelector('.desktop .qr svg');
     console.log('desktop page:', (await dp.textContent('.desktop h2')).trim()); await dp.screenshot({ path: OUT + '/desktop.png' });
   }
   const base = { lat: 9.9312, lng: 76.2673 };
@@ -49,7 +59,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
     const pg = await ctx.newPage();
     pg.on('pageerror', e => errors.push(names[i] + ': ' + e.message));
     pg.on('console', m => { if (m.type() === 'error' && !/tiles|Failed to load resource|ERR_/.test(m.text())) errors.push(names[i] + ' console: ' + m.text()); });
-    await pg.goto('http://127.0.0.1:3111/');
+    await pg.goto(APP + '');
     P.push({ ctx, pg, name: names[i] });
   }
   const [host] = P;
@@ -86,7 +96,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   const tvFrames = [];
   tvp.on('websocket', w => w.on('framereceived', f => { if (typeof f.payload === 'string') tvFrames.push(f.payload); }));
   tvp.on('pageerror', e => errors.push('TV: ' + e.message));
-  await tvp.goto('http://127.0.0.1:3111/tv?room=' + code);
+  await tvp.goto(APP + 'tv?room=' + code);
   await tvp.fill('#pw', '000000'); await tvp.click('.go'); await tvp.waitForSelector('.err');
   console.log('TV with a wrong password:', (await tvp.textContent('.err')).trim());
   await tvp.screenshot({ path: OUT + '/tv-setup.png' });
@@ -162,7 +172,7 @@ const PHONE_UA = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (K
   await sleep(1200);
   // live page for emergency contacts
   const m = liveHref && liveHref.match(/\/live\/([A-Za-z0-9]+)/);
-  if (m) { const lp = await (await browser.newContext()).newPage(); await lp.goto('http://127.0.0.1:3111/live/' + m[1]); await sleep(4000); console.log('live page:', await lp.textContent('#title'), '|', await lp.textContent('#sub')); await lp.screenshot({ path: OUT + '/live.png' }); }
+  if (m) { const lp = await (await browser.newContext()).newPage(); await lp.goto(APP + 'live/' + m[1]); await sleep(4000); console.log('live page:', await lp.textContent('#title'), '|', await lp.textContent('#sub')); await lp.screenshot({ path: OUT + '/live.png' }); }
   await host.pg.click('#hsafe'); await sleep(1500);
   await host.pg.click('#resume'); await sleep(1500);
   console.log('game resumed, host clock:', await host.pg.textContent('#clock'));

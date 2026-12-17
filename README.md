@@ -61,6 +61,12 @@ These work with no extra setup. Each room keeps its own files:
 
 Clips and recordings are deleted automatically after 30 days.
 
+### Serve it at kharjun.com/wisp
+
+The app works at a domain's root or under a path: every link, socket and fetch is built from where `wisp-map.js` was loaded, so invite links, the TV link, SOS live links and the desktop QR code all use whatever address the game was opened on.
+
+kharjun.com's own router Worker serves it: it has a `/wisp` entry pointing at `https://wisp-68o.pages.dev`, strips the `/wisp` prefix, and passes WebSocket responses (status 101) back untouched, which the game's live connection needs.
+
 ## Run it locally
 
 You need Node.js 20 or newer.
@@ -88,6 +94,8 @@ Open http://localhost:8788. Phones only allow location and camera on HTTPS, so f
 On the Workers Free plan you get 100,000 requests per day. Each incoming WebSocket message counts as 1/20 of a request. That covers many games a day for a group of friends. A Durable Object only runs while a room is in use.
 
 ## Tests
+
+Set `WISP_SUBPATH=1` and `PROXY_CONFIG=<wrangler.toml of a router Worker>` to run the end-to-end test with the app under `/wisp/` behind that router (point its `/wisp` origin at `http://127.0.0.1:3111`).
 
 The end-to-end test starts the rooms Worker and the Pages site locally, then plays a 4-player game in headless Chromium. It covers pings, a catch, zone shrinking, SOS with live media, the emergency-contact live page, resuming, game end, the highlight reel and the safety log.
 

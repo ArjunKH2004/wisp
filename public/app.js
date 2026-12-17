@@ -44,7 +44,7 @@ function connect() {
   clearTimeout(retryT);
   if (ws) { ws.onclose = null; try { ws.close(); } catch (e) {} ws = null; }
   if (!room && !creating) return render();
-  const sock = ws = new WebSocket((location.protocol === 'https:' ? 'wss://' : 'ws://') + location.host + '/ws?room=' + (room || 'new'));
+  const sock = ws = new WebSocket(WISP.WS_ROOT + 'ws?room=' + (room || 'new'));
   sock.onopen = () => { send(room ? { t: 'join', code: room, pid, name: prefs.name } : { t: 'create', pid, name: prefs.name }); render(); };
   sock.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (err) { return; } onMsg(m); };
   sock.onclose = () => { if (ws !== sock) return; ws = null; if (room || creating) retryT = setTimeout(connect, 1500); if (S) update(); else render(); };
@@ -369,7 +369,7 @@ function buildLobby() {
   $('#leave').onclick = () => { send({ t: 'leave' }); leaveRoom(); };
   $('#tvb').onclick = () => { if (!send({ t: 'tvKey' })) toast('Not connected to the game server'); };
   $('#share').onclick = async () => {
-    const url = location.origin + '/?join=' + S.code;
+    const url = WISP.ROOT + '?join=' + S.code;
     try { if (navigator.share) { await navigator.share({ title: 'Wisp - Stay Unseen', text: `Join my game of Wisp. Room code ${S.code}`, url }); return; } } catch (e) { return; }
     try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch (e) { toast(url, 8000); }
   };
@@ -617,7 +617,7 @@ function confirmQuit() {
 }
 // Host only: a shareable link for a TV or laptop, plus a password that is never put in the link.
 function showTvLink(key) {
-  const url = location.origin + '/tv?room=' + S.code;
+  const url = WISP.ROOT + 'tv?room=' + S.code;
   modal(`<h2>On a TV or laptop</h2>
     <p class="small dialog-w">Open this link on a TV or laptop and type the password. It shows the zone, the clock, every catch and everyone moving live, for an audience. Keep it out of the players’ sight.</p>
     <div class="tvlink"><span>${esc(url.replace(/^https?:\/\//, ''))}</span></div>
@@ -720,7 +720,7 @@ async function upload(blob, q, okText) {
   if (blob.size > (q.kind === 'sos' ? 32 : 8) * 1024 * 1024) { toast('That recording is too big to save.'); return false; } // the room's per-file limits
   const qs = new URLSearchParams({ ...q, pid }).toString();
   for (let i = 0; i < 4; i++) {
-    try { const r = await fetch('/api/upload?' + qs, { method: 'POST', headers: { 'Content-Type': blob.type || 'video/webm' }, body: blob }); if (r.ok) { if (okText) toast(okText); return true; } if (r.status === 413 || r.status === 507) { toast(r.status === 507 ? 'This room’s storage is full, so the recording wasn’t saved.' : 'That recording is too big to save.'); return false; } } catch (e) {}
+    try { const r = await fetch(WISP.ROOT + 'api/upload?' + qs, { method: 'POST', headers: { 'Content-Type': blob.type || 'video/webm' }, body: blob }); if (r.ok) { if (okText) toast(okText); return true; } if (r.status === 413 || r.status === 507) { toast(r.status === 507 ? 'This room’s storage is full, so the recording wasn’t saved.' : 'That recording is too big to save.'); return false; } } catch (e) {}
     await new Promise(r => setTimeout(r, 2000 * (i + 1)));
   }
   toast('Couldn’t upload a recording. Check your connection.'); return false;
@@ -809,7 +809,7 @@ function updateSosPanel(loud) {
       el.innerHTML = `<div class="kick">SOS closed</div><h2>${mine ? 'You’re' : esc(sos.name) + ' is'} ${sos.how === 'false' ? 'OK · false alarm' : 'safe'}</h2>
         ${host ? '<p class="small">Resume when everyone is back in position, or end the game.</p><div class="acts"><button class="go" id="resume">Resume game</button><button class="ghost" id="endg">End game</button></div>' : '<p class="small">Waiting for the host to resume or end the game.</p>'}`;
     } else if (mine) {
-      const link = location.origin + '/live/' + sos.token;
+      const link = WISP.ROOT + 'live/' + sos.token;
       const body = `SOS from ${you.name} during a game of Wisp (real-world hide and seek). Live location: ${link}`;
       const cs = prefs.contacts.filter(c => c.phone.trim());
       el.innerHTML = `<div class="kick">SOS ACTIVE · sharing live</div><h2>Help is on the way</h2>
@@ -870,7 +870,7 @@ function updateEnd() {
 async function loadReel() {
   if (!S || !S.game || screen !== 'over') return;
   let clips = [];
-  try { const r = await fetch(`/api/reel?room=${encodeURIComponent(S.code)}&game=${encodeURIComponent(S.game.id)}`); clips = (await r.json()).clips || []; } catch (e) { return; }
+  try { const r = await fetch(WISP.ROOT + `api/reel?room=${encodeURIComponent(S.code)}&game=${encodeURIComponent(S.game.id)}`); clips = (await r.json()).clips || []; } catch (e) { return; }
   const el = $('#reel'); if (!el) return;
   const key = clips.map(c => c.file).join(); if (key === endState.reelKey && clips.length) return; endState.reelKey = key;
   if (!clips.length) { el.innerHTML = '<p class="small">No clips yet. Clips recorded with “Record POV” appear here as they upload.</p>'; return; }
@@ -890,7 +890,7 @@ function playReel(groups, T0) {
     if (i >= groups.length) { cap.textContent = 'That’s the reel.'; return; }
     const g = groups[i++];
     cap.textContent = `${fmt(g.clips[0].t0 - T0)} · ` + g.clips.map(c => `${c.name} (${c.role}, ${c.cam} cam)`).join(' + ');
-    stage.innerHTML = g.clips.map((c, k) => `<video src="${esc(c.url)}" playsinline ${k ? 'muted' : ''}></video>`).join('');
+    stage.innerHTML = g.clips.map((c, k) => `<video src="${esc(WISP.ROOT + c.url.replace(/^\//, ''))}" playsinline ${k ? 'muted' : ''}></video>`).join('');
     const vids = [...stage.querySelectorAll('video')]; let done = 0;
     vids.forEach(v => { v.onended = v.onerror = () => { if (++done === vids.length) next(); }; v.play().catch(() => { v.controls = true; }); });
   };
@@ -908,14 +908,14 @@ function onPhone() {
   return matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches;
 }
 if (!onPhone() && !/[?&]desktop=1\b/.test(location.search)) {
-  const url = location.origin + '/';
+  const url = WISP.ROOT;
   const qr = qrcode(0, 'M'); qr.addData(url); qr.make();
   // Desktop: the page spans the whole window (not the phone-width column), so nothing scrolls in mid-screen.
   $('#app').classList.add('wide');
   $('#app').innerHTML = `<div class="scroll desktop"><div class="dwrap">${BRAND()}
     <div class="card dcard"><div class="dtext"><h2>Open Wisp on your phone</h2>
     <p class="dim">Wisp is real-world hide and seek. It needs your phone’s GPS, camera and walkie-talkie, so it only runs on mobile.</p>
-    <p class="small">Scan the code with your phone’s camera, or open <b>${esc(location.host)}</b> in its browser.</p></div>
+    <p class="small">Scan the code with your phone’s camera, or open <b>${esc(WISP.SHOW_ROOT)}</b> in its browser.</p></div>
     <div class="qr">${qr.createSvgTag({ cellSize: 6, margin: 2, scalable: true })}</div></div>${CREDITS}</div></div>`;
   introWisp($('.dwrap'));
   return;
