@@ -3,6 +3,7 @@
 /* ================= helpers ================= */
 const $ = s => document.querySelector(s);
 const app = $('#app');
+const FX = window.PIXFX; // pixel effects (pixfx.js)
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const LS = {
@@ -76,10 +77,10 @@ function onMsg(m) {
     case 'draw': pendingDraw = m.seekers; if (screen === 'play' && S.you.role) { showDraw(pendingDraw); pendingDraw = null; } break;
     case 'tvKey': showTvLink(m.key); break;
     case 'catchResult': toast(m.text); if (m.ok) closeModal(); else sfx('error'); break;
-    case 'hint': toast(m.text, 6000); sfx(({ beacon: 'light', exit: 'release', rescue: 'wisp', event: 'warn', eventEnd: 'resume', final: 'release', ability: 'light', moon: 'ping', dir: 'ping' })[m.kind] || 'ping'); if (m.kind === 'final') vibrate([200, 100, 200]); break;
-    case 'abilityResult': toast(m.text, 6000); sfx(m.ok ? 'light' : 'error'); break;
-    case 'rescued': toast(`${m.by} relit you! You’re glowing again.`, 6000); vibrate([100, 60, 100]); sfx('light'); break;
-    case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); sfx('caught'); break;
+    case 'hint': toast(m.text, 6000); sfx(({ beacon: 'light', exit: 'release', rescue: 'wisp', event: 'warn', eventEnd: 'resume', final: 'release', ability: 'light', moon: 'ping', dir: 'ping' })[m.kind] || 'ping'); if (m.kind === 'final') vibrate([200, 100, 200]); if (m.kind === 'moon' || m.kind === 'dir') FX.ring(null, null, 'wander', 10); break;
+    case 'abilityResult': toast(m.text, 6000); sfx(m.ok ? 'light' : 'error'); if (m.ok) FX.ring(null, null, 'wisp', 10); break;
+    case 'rescued': toast(`${m.by} relit you! You’re glowing again.`, 6000); vibrate([100, 60, 100]); sfx('light'); FX.burst(); break;
+    case 'caught': toast(`${m.by} caught you. You're a spectator now.`, 6000); vibrate([200, 100, 200]); sfx('caught'); FX.burst(null, null, ['danger', 'danger-text', 'text-faint'], 36); FX.shake(app); break;
     case 'ptt': queueAudio(m.data, m.mime, `${m.from} is talking`); break;
     case 'sosAlarm': startAlarm(m.name); break;
     case 'sosmedia':
@@ -157,18 +158,31 @@ function stateSounds(a, b) {
     if (b.players.length > a.players.length) sfx('join'); else if (b.players.length < a.players.length) sfx('leave');
     return;
   }
-  if (a.state === 'play' && b.state === 'over') { const w = g && g.over; sfx(w === 'sos' ? 'resume' : (w === 'hiders') === (me.role === 'hider' || (me.role === 'spectator' && a.you.role === 'hider')) ? 'win' : 'lose'); return; }
+  if (a.state === 'play' && b.state === 'over') {
+    const w = g && g.over, won = (w === 'hiders') === (me.role === 'hider' || (me.role === 'spectator' && a.you.role === 'hider'));
+    sfx(w === 'sos' ? 'resume' : won ? 'win' : 'lose');
+    if (w === 'hiders' || w === 'seekers') { if (won) FX.confetti(w === 'hiders' ? ['wisp', 'wisp-2', 'text'] : ['wander', 'text', 'safe']); else FX.rain(); }
+    return;
+  }
   if (!g || !pg || pg.id !== g.id || b.state !== 'play') return;
-  if (!pg.released && g.released) sfx('release');
+  if (!pg.released && g.released) { sfx('release'); FX.ring(null, null, me.role === 'seeker' ? 'wander' : 'wisp', 14); }
   if (g.released && g.nextPing > pg.nextPing) sfx('ping');
   if (!pg.next && g.next) sfx('warn');
-  else if (pg.next && pg.zone.r !== g.zone.r) sfx('shrink');
-  for (const k of g.catches.slice(pg.catches.length)) { if (k.by === me.name) sfx('gotone'); else if (k.name !== me.name) sfx('snuff'); }
+  else if (pg.next && pg.zone.r !== g.zone.r) { sfx('shrink'); FX.shake($('.mapwrap')); }
+  for (const k of g.catches.slice(pg.catches.length)) { if (k.by === me.name) { sfx('gotone'); FX.burst(null, null, ['wander', 'wisp', 'text'], 36); } else if (k.name !== me.name) { sfx('snuff'); FX.burst(null, null, ['text-faint', 'text-dim'], 16); } }
+  if (g.beacons && pg.beacons) g.beacons.forEach((x, i) => { if (x.lit && pg.beacons[i] && !pg.beacons[i].lit && me.role === 'hider') FX.burst(null, null, ['wisp', 'wisp-2', 'safe'], 24); });
   if (a.sos && !b.sos) sfx('resume');
 }
 // the last five seconds of the head start count down out loud
 let lastTick = null;
-function countdown(left) { const s = Math.ceil(left / 1000); if (s !== lastTick) { if (s >= 1 && s <= 5 && lastTick !== null) sfx('tick'); if (s <= 0 && lastTick > 0) sfx('go'); lastTick = s; } }
+function countdown(left) {
+  const s = Math.ceil(left / 1000);
+  if (s === lastTick) return;
+  const tone = S && S.you.role === 'hider' ? 'wisp' : '';
+  if (s >= 1 && s <= 5 && lastTick !== null) { sfx('tick'); FX.bigCount(String(s), tone); }
+  if (s <= 0 && lastTick > 0) { sfx('go'); FX.bigCount('GO', tone); }
+  lastTick = s;
+}
 
 let alarm = null;
 function startAlarm(name) {
@@ -213,6 +227,7 @@ function render() {
   const want = !S ? 'home' : S.state;
   if (want !== 'home' && !window.maplibregl) { WISP.loadMap().then(render, () => toast('Couldn’t load the map. Check your connection.')); return; }
   if (want !== screen) {
+    if (screen) FX.dissolve();
     teardown();
     screen = want;
     if (want === 'home') buildHome();
@@ -490,7 +505,7 @@ function buildGame() {
   startGeo(); keepAwake();
   gm = { userMovedAt: 0, zoneKey: '', fitted: false, sosKey: '', sosFlew: false, banKey: '', mainKey: '' };
   app.innerHTML = `<div class="hud"><div class="row between"><span class="row"><b>${esc(S.code)}</b><span id="role" class="role"></span></span><span class="row"><b id="clock"></b><button id="quit" class="quitb">Quit</button></span></div><div class="chips" id="chips"></div></div>
-    <div class="mapwrap"><div id="map"></div><div id="ban"></div>
+    <div class="mapwrap"><div id="map"></div><div class="evfx" id="evfx" aria-hidden="true"></div><div id="ban"></div>
       <button class="sosb" id="sosb" aria-label="SOS. Hold for 2 seconds or tap 3 times"><span>SOS</span></button>
       <button class="recenter" id="rc" aria-label="Show the whole zone">◎</button><div id="povbox"></div><div id="quiet"></div></div>
     <div class="sheet"><div id="main"></div>
@@ -535,6 +550,9 @@ function updateGame() {
   if (g.next) ch += `<span class="chip warn">Zone shrinks in ${fmt(g.warnEnd - c)}</span>`;
   else if (c >= g.headEnd) ch += `<span class="chip">No catch → shrink in ${fmt(g.noCatch - (c - g.lastTrig))}</span>`;
   const chEl = $('#chips'); if (chEl.innerHTML !== ch) chEl.innerHTML = ch;
+  // the event over the map: drifting pixel fog, signal static, a moonlit wash
+  const ev = 'evfx' + (g.event && ['fog', 'lost', 'moon'].includes(g.event.k) ? ' ' + g.event.k : '');
+  const evEl = $('#evfx'); if (evEl.className !== ev) evEl.className = ev;
 
   // banners (one at a time, most important first)
   let b = '';
@@ -924,6 +942,7 @@ function updateEnd() {
   if (res && sm && !sm.dataset.k) {
     sm.dataset.k = '1'; const x = res.summary;
     sm.innerHTML = `<div class="card stats"><div><b>${fmt(x.played)}</b><span>played</span></div><div><b>${x.catches}</b><span>caught</span></div><div><b>${x.left}/${x.total}</b><span>glowing</span></div><div><b>${x.dist >= 1000 ? (x.dist / 1000).toFixed(1) + ' km' : x.dist + ' m'}</b><span>walked</span></div></div>${x.objectives ? `<p class="small">${esc(x.objectives)}</p>` : ''}`;
+    FX.roll(sm.querySelectorAll('.stats b'));
     aw.innerHTML = res.awards.length ? `<h3>Awards</h3><div class="awards">${res.awards.map(a => `<div class="award"><i class="howico ${AWARD_ICO[a.k] || 'flame'}" aria-hidden="true"></i><div><b>${esc(a.title)}</b><span>${esc(a.names.join(', '))}</span><span class="small">${esc(a.why)}</span></div></div>`).join('')}</div>` : '';
   }
   const sf = $('#safety');

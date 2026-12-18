@@ -5,6 +5,7 @@
 'use strict';
 const { WORDMARK, CREDITS, makeMap, drawZones } = window.WISP;
 const $ = s => document.querySelector(s);
+const FX = window.PIXFX; // pixel effects (pixfx.js)
 const tv = $('#tv');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
@@ -359,15 +360,20 @@ function events(a, b) {
   if (!pg || pg.id !== g.id) return;
   for (const k of g.catches.slice(pg.catches.length)) {
     pop({ kind: 'catch', kick: 'A light goes out', title: `${k.by} caught ${k.name}`, line: g.left ? `${g.left} of ${g.total} wisps still glowing` : 'That was the last wisp.', art: ART.catch }, true);
+    FX && FX.burst(null, null, ['wander', 'text-faint', 'text'], 48);
   }
   for (const p of b.players) { const o = a.players.find(x => x.name === p.name); if (o && !o.quit && p.quit) pop({ kind: 'quit', kick: p.role === 'seeker' ? 'A wanderer turns back' : 'A light fades', title: `${p.name} left the game`, line: '', art: p.role === 'seeker' ? ART.out : ART.catch }); }
   if (!pg.released && g.released) pop({ kind: 'out', kick: 'Head start over', title: 'The wanderers are out', line: 'Catching is open. Stay unseen.', art: ART.out });
   if (!pg.next && g.next) pop({ kind: 'shrink', kick: 'The zone is closing', title: `Down to ${Math.round(g.next.r * 2)} m`, line: `Wisps outside the dashed circle in ${fmt(g.warnEnd - g.clock)} give themselves away.`, art: ART.shrink });
-  else if (pg.next && pg.zone.r !== g.zone.r) pop({ kind: 'zclosed', kick: 'The zone has closed', title: `${Math.round(g.zone.r * 2)} m across`, line: g.next ? 'And it’s already closing again.' : '', art: ART.closed });
+  else if (pg.next && pg.zone.r !== g.zone.r) {
+    pop({ kind: 'zclosed', kick: 'The zone has closed', title: `${Math.round(g.zone.r * 2)} m across`, line: g.next ? 'And it’s already closing again.' : '', art: ART.closed });
+    if (FX) FX.shake($('#map'));
+  }
   if (g.event && (!pg.event || pg.event.k !== g.event.k)) note(`${g.event.name} has begun`);
   if (pg.event && !g.event && pg.event.k !== 'echo') note(`${pg.event.name} is over`, 'ok');
   if (!pg.final && g.final) pop({ kind: 'out', kick: 'The endgame', title: `Last wisp standing: ${g.final.name}`, line: 'One light left. The wanderers close in.', art: ART.out }, true);
   if (g.nextPing > pg.nextPing && g.released) note('A glimpse of every wisp was sent to the wanderers');
+  if (a.state === 'play' && b.state === 'over' && FX) { if (g.over === 'hiders') FX.confetti(['wisp', 'wisp-2', 'text']); else if (g.over === 'seekers') FX.confetti(['wander', 'text', 'safe']); }
   if ((!a.sos && b.sos) || (a.state === 'play' && b.state === 'over')) { clearPops(); return; }
   if (a.sos && a.sos.state === 'active' && b.sos && b.sos.state === 'resolved') note(b.sos.how === 'false' ? 'False alarm. Waiting for the host' : `${b.sos.name} is safe`, 'ok');
   if (a.sos && !b.sos && b.state === 'play') pop({ kind: 'resume', kick: 'Back on', title: 'The game resumes', line: '', art: ART.safe });

@@ -199,7 +199,7 @@ label.small{display:block;margin:var(--sp-2) 0 var(--sp-1)}
 .startpin{width:var(--icon-l);height:var(--icon-l);font-size:0;color:transparent;background-image:url(sprites/start.png)}
 
 /* ================= overlays ================= */
-.modal{position:fixed;inset:0;z-index:var(--z-modal);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-1);padding:var(--sp-3);text-align:center;background:var(--bg-night),var(--c-bg);animation:fade var(--dur-med) var(--step-ui)}
+.modal{position:fixed;inset:0;z-index:var(--z-modal);display:flex;flex-direction:column;align-items:center;justify-content:center;gap:var(--sp-1);padding:var(--sp-3);text-align:center;background:var(--bg-night),var(--c-bg);animation:iris var(--dur-med) var(--step-ui)}
 .modal .qr{width:min(78vw,calc(var(--w-dialog) - var(--sp-4)));padding:var(--sp-2);background:var(--c-qr);clip-path:var(--notch)}
 .modal .qr img,.modal .qr svg{width:100%;height:auto;display:block}
 .bigcode{font:var(--type-title);letter-spacing:var(--track-code);color:var(--c-wisp);text-shadow:var(--text-shadow)}
@@ -317,3 +317,36 @@ body{background:var(--c-bg)}
 .award b{font:var(--type-label);color:var(--c-wisp);text-transform:uppercase;letter-spacing:var(--track-label)}
 .award span{font:var(--type-para);color:var(--c-text)}
 .seg.vote{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));width:100%}
+
+/* ================= pixel motion ================= */
+/* awards land one after another, two frames apart */
+.award{animation:rise var(--dur-med) var(--step-ui) backwards}
+.award:nth-child(2){animation-delay:calc(var(--frame) * 2)}
+.award:nth-child(3){animation-delay:calc(var(--frame) * 4)}
+.award:nth-child(4){animation-delay:calc(var(--frame) * 6)}
+.award:nth-child(5){animation-delay:calc(var(--frame) * 8)}
+.award:nth-child(n+6){animation-delay:calc(var(--frame) * 10)}
+.award .howico{animation:pop var(--dur-med) var(--step-ui) backwards;animation-delay:inherit}
+.stats{animation:iris var(--dur-med) var(--step-ui)}
+/* the ability button, once armed, and the SOS button breathe in hard steps */
+#abil:not(:disabled){animation:breathe calc(var(--frame) * 16) steps(2) infinite}
+.sosb span{animation:sosglow calc(var(--frame) * 20) steps(1) infinite}
+@keyframes sosglow{90%{filter:brightness(1.32)}}
+/* the role badge pops when it changes */
+.role{display:inline-block;animation:pop var(--dur-med) var(--step-ui)}
+
+/* events over the map */
+.evfx{position:absolute;inset:0;z-index:var(--z-map-ui);pointer-events:none;display:none;image-rendering:pixelated}
+/* fogfall: a 4px dither of mist, masked into big soft banks that drift in jumps */
+.evfx.fog{display:block;background:conic-gradient(var(--c-fog) 25%,transparent 0 50%,var(--c-fog) 0 75%,transparent 0) 0 0/var(--px2) var(--px2);
+  -webkit-mask:radial-gradient(30% 24% at 24% 30%,var(--c-media) 50%,transparent 51%),radial-gradient(36% 22% at 70% 56%,var(--c-media) 50%,transparent 51%),radial-gradient(28% 20% at 34% 80%,var(--c-media) 50%,transparent 51%),radial-gradient(60% 40% at 50% 50%,var(--c-media) 30%,transparent 72%);
+  -webkit-mask-size:200% 200%;mask:radial-gradient(30% 24% at 24% 30%,var(--c-media) 50%,transparent 51%),radial-gradient(36% 22% at 70% 56%,var(--c-media) 50%,transparent 51%),radial-gradient(28% 20% at 34% 80%,var(--c-media) 50%,transparent 51%),radial-gradient(60% 40% at 50% 50%,var(--c-media) 30%,transparent 72%);
+  mask-size:200% 200%;animation:drift calc(var(--frame) * 160) steps(40) infinite alternate}
+@keyframes drift{from{-webkit-mask-position:0 0;mask-position:0 0}to{-webkit-mask-position:100% 60%;mask-position:100% 60%}}
+/* signal lost: snow that jumps a pixel every frame, and a band rolling down the screen */
+.evfx.lost{display:block;background:conic-gradient(var(--c-static) 25%,transparent 0 50%,var(--c-static) 0 75%,transparent 0) 0 0/var(--px2) var(--px2);animation:snow calc(var(--frame) * 4) steps(1) infinite}
+.evfx.lost::after{content:"";position:absolute;left:0;right:0;top:0;height:var(--sp-4);background:var(--c-static);animation:scan calc(var(--frame) * 24) steps(12) infinite}
+@keyframes snow{25%{background-position:var(--px) 0}50%{background-position:var(--px) var(--px)}75%{background-position:0 var(--px)}}
+@keyframes scan{to{transform:translateY(calc(100vh - var(--sp-4)))}}
+/* moonlight: a cold wash from the top that brightens in two steps */
+.evfx.moon{display:block;background:radial-gradient(90% 60% at 50% 0,var(--c-moon),transparent 72%);animation:breathe calc(var(--frame) * 12) steps(2) infinite}

@@ -176,6 +176,14 @@ Use a utility rather than an inline style.
 ## Motion and sound
 
 - **Entry:** `introWisp()` (wisp-map.js). A dim wordmark waits; a wisp drifts in from the bottom, wanders and settles on the i, and the letters light up (`.unlit` → `.lit`). The rest of the screen fades in after. Once per page load; reduced motion skips it; a tap finishes it.
+- **Pixel effects:** `pixfx.js` draws on one canvas (`.pixfx`, `--z-fx`) at one canvas pixel per 8 screen pixels, scaled up with `image-rendering:pixelated`, and moves one step every `--frame`. Colours come from the `--c-*` roles. Every effect is skipped under reduced motion.
+  - Screen changes: the new screen shows through night-coloured blocks that drop away in five frames (`dissolve`).
+  - Being caught: red blocks burst from the middle and the screen shakes. Making a catch, being relit, lighting a beacon: bursts in the matching colours.
+  - Head start: big 5-4-3-2-1-GO digits pop in the middle (`.pxcount`). Release, glimpse events and abilities: a ring of blocks (`ring`).
+  - Zone closing: a two-pixel stepped shake of the map (`.shake`).
+  - Game over: falling blocks for the winners (`confetti`), a cold rain for the losers. The TV shows the confetti too.
+  - Events over the map (`.evfx`): fogfall is a 4px mist dither in drifting banks, lost signal is jumping snow with a rolling band, moonlight a stepped wash from the top.
+  - Results: stats roll through random digits before they settle; awards land two frames apart; dialogs open like an iris (`@keyframes iris`).
 - **Game sounds:** chiptune effects synthesised in app.js (`sfx(name)`), no audio files. Players can switch them off under Your safety. The SOS alarm and walkie-talkie voices always play, and a silent-SOS sender's phone stays quiet.
 
 ## Adding something new

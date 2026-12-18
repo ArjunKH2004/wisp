@@ -65,6 +65,9 @@
   --c-shadow:rgba(0,0,0,.44);
   --c-mist:rgba(168,245,210,.06);
   --c-sky:var(--p-sky);
+  --c-fog:rgba(227,245,255,.16);
+  --c-static:rgba(227,245,255,.08);
+  --c-moon:rgba(227,245,255,.12);
 
   /* ---- type: font sizes are multiples of 8, line heights even ---- */
   --f-display:"WISP Display","WISP Symbols",ui-monospace,monospace;
@@ -107,7 +110,7 @@
   --step-ui:steps(4);--step-sprite:steps(8,jump-none);
 
   /* ---- layers ---- */
-  --z-map-ui:10;--z-float:20;--z-sos:30;--z-modal:40;--z-toast:60;
+  --z-map-ui:10;--z-float:20;--z-sos:30;--z-modal:40;--z-fx:50;--z-toast:60;
 
   /* ---- backgrounds ---- */
   --bg-night:radial-gradient(140% 38% at 50% 108%,var(--c-mist) 0%,transparent 70%),radial-gradient(120% 60% at 50% -10%,var(--c-sky) 0%,transparent 60%);
@@ -160,6 +163,20 @@ body{background:var(--bg-night),var(--c-bg);color:var(--c-text);font:var(--type-
 .credits div{display:flex;flex-wrap:wrap;justify-content:space-between;gap:var(--px2);width:100%}
 .credits a{display:inline-flex;align-items:center;min-height:var(--h-xs);padding:0 var(--px2);font:var(--type-label);color:var(--c-wisp);text-decoration:none;border:var(--px) solid var(--c-wisp)}
 .credits a:hover,.credits a:focus-visible{background:var(--c-wisp);color:var(--c-on-accent);outline:none}
+
+/* ---- pixel effects (pixfx.js): a canvas at one pixel per 8, scaled up hard-edged ---- */
+.pixfx{position:fixed;inset:0;width:100vw;height:100vh;z-index:var(--z-fx);pointer-events:none;image-rendering:pixelated}
+/* stepped shake: two pixels at a time, four frames, like a sprite knocked */
+.shake{animation:shake calc(var(--frame) * 4) steps(1) 2}
+@keyframes shake{0%{transform:translate(var(--px2),0)}25%{transform:translate(calc(var(--px2) * -1),var(--px))}50%{transform:translate(var(--px),calc(var(--px) * -1))}75%{transform:translate(calc(var(--px) * -1),0)}}
+/* big count-down digits: pop in at double size, settle in two steps, then blink out */
+.pxcount{position:fixed;left:50%;top:40%;z-index:var(--z-fx);transform:translate(-50%,-50%);pointer-events:none;font:var(--type-giant);color:var(--c-wander);text-shadow:var(--px2) var(--px2) 0 var(--c-shadow);opacity:0}
+.pxcount.wisp{color:var(--c-wisp)}
+.pxcount.on{animation:countpop calc(var(--frame) * 8) steps(1) both}
+@keyframes countpop{0%{opacity:1;transform:translate(-50%,-50%) scale(2)}12%{opacity:1;transform:translate(-50%,-50%) scale(1.5)}25%{opacity:1;transform:translate(-50%,-50%) scale(1)}75%{opacity:1;transform:translate(-50%,-50%) scale(1)}87%{opacity:.5;transform:translate(-50%,-50%) scale(1)}100%{opacity:0}}
+/* boxes open like a pixel iris: the middle band first, then outward in four steps */
+@keyframes iris{from{clip-path:inset(48% 0)}to{clip-path:inset(0)}}
+@keyframes pop{from{transform:scale(.5)}50%{transform:scale(1.25)}}
 
 @media(prefers-reduced-motion:reduce){
   *,*::before,*::after{animation:none!important;transition:none!important}
