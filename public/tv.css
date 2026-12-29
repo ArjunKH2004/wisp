@@ -230,7 +230,7 @@ body.idle .fsb{opacity:0}
 .tvbrief{position:absolute;inset:0;z-index:var(--z-sos);display:grid;place-items:center;padding:var(--sp-5);background:var(--c-scrim-light)}
 .tvbrief-in{display:flex;flex-direction:column;align-items:center;gap:var(--sp-3);max-width:calc(var(--sp-7) * 14);text-align:center;animation:rise var(--dur-slow) var(--step-ui)}
 .tvbrief .lbl{font:var(--type-heading);color:var(--c-wisp);text-transform:uppercase}
-.howrow{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:var(--sp-3)}
+.howrow{display:grid;grid-template-columns:repeat(auto-fit,minmax(calc(var(--w-dialog) - var(--sp-5)),1fr));gap:var(--sp-3)}
 .howrow .howcard{display:flex;flex-direction:column;align-items:center;gap:var(--sp-1);padding:var(--sp-4) var(--sp-3);background:var(--c-surface);border:var(--px) solid var(--c-border)}
 .howrow .howcard h2{margin:0;font:var(--type-subhead);color:var(--c-wisp);text-transform:uppercase}
 .howrow .howcard p{margin:0;font:var(--type-read);color:var(--c-text)}

@@ -144,6 +144,7 @@ body{background:var(--bg-night),var(--c-bg);color:var(--c-text);font:var(--type-
 .howico.wander{background-image:url(sprites/wander.png)}
 .howico.beacon{background-image:url(sprites/beacon.png)}
 .howico.exit{background-image:url(sprites/exit.png)}
+.howico.ping{width:calc(var(--px2) * 14);height:calc(var(--px2) * 14);background-image:url(sprites/ping.png)} /* 14 px sprite at 4x */
 .howico.sos{background:url(sprites/sos.png) 0 0/200% 100% no-repeat;animation:blink2 calc(var(--frame) * 8) steps(2) infinite}
 .wispfly{position:fixed;left:0;top:0;z-index:var(--z-toast);pointer-events:none;transform-origin:50% 100%}
 .wordmark.unlit{filter:brightness(.24) drop-shadow(0 0 0 transparent)}

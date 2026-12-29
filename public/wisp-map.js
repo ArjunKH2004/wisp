@@ -65,7 +65,9 @@ function HOWTO(s) {
   const ping = s && s.pingMin ? `every ${s.pingMin} min` : 'every few minutes', m = modeOf(s);
   const cards = [
     { ico: 'flame', title: 'Wisps hide', text: `Most of you are wisps, with a ${(s && s.headMin) || 2}-minute head start to slip away, watching the wanderers wait at the start. Wisps see each other live. You win if one of you is still glowing when time runs out.` },
-    { ico: 'wander', title: 'Wanderers hunt', text: `Wanderers only glimpse where the wisps were, ${ping}. To catch a wisp, scan the QR code on their phone, up close. Stay inside the dashed circle: it closes in.` },
+    { ico: 'wander', title: 'Wanderers hunt', text: 'To catch a wisp, a wanderer scans the QR code on the wisp’s phone, up close. Everyone stays inside the dashed circle: it closes in after catches, and when nobody is caught for a while.' },
+    // Spelled out so nobody is surprised: wanderers DO see where the wisps are, at set moments.
+    { ico: 'ping', title: 'Wanderers see you', text: `Wisps: ${ping}, the wanderers see where every one of you is on their map, and the mark stays there until the next glimpse. Step outside the circle and they see you every 30 s.${s && s.events === false ? '' : ' Some events, like Moonlight, give them an extra glimpse.'} Between glimpses, they can’t see you.` },
     { ico: 'sos', title: 'Stay safe', text: 'Hold SOS for 2 seconds or tap it 3 times: the game pauses and everyone sees where you are. Stay off roads, water and no-go areas.' },
   ];
   if (m !== 'classic') cards.splice(2, 0, { ico: MODES[m].ico, title: MODES[m].name + ' mode', text: MODES[m].goal });

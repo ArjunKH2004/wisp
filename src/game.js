@@ -30,7 +30,7 @@ export function makeRules(scale = 1) {
     darkAfter: Math.max(MIN, 15e3),
     minRadius: 40,          // metres: the zone never closes in tighter than 80 m across
     walk: 1.4,
-    briefing: Math.max(15e3 * scale, 4e3), // how-to-play cards everyone sees after Start, before roles are drawn
+    briefing: Math.max(20e3 * scale, 4e3), // how-to-play cards everyone sees after Start, before roles are drawn (4 cards, 5 s each)
     stillAfter: 3 * MIN,    // a wisp that stays put this long is reported to the wanderers (no location given)
     stillRadius: 25,        // metres: moving less than this counts as staying put
     edgeSlack: 30,          // metres of GPS error forgiven at the zone edge (up to the phone's own accuracy)
@@ -631,7 +631,7 @@ export function handle(r, io, R, conn, msg) {
       const err = cantStart(r);
       if (err) { io.send(p.id, { t: 'error', text: err }); return {}; }
       // Everyone first reads how to play; tick() draws the roles when the briefing ends.
-      const len = r.settings.mode && r.settings.mode !== 'classic' ? Math.round(R.briefing * 4 / 3) : R.briefing; // a 4th card for the mode
+      const len = r.settings.mode && r.settings.mode !== 'classic' ? Math.round(R.briefing * 5 / 4) : R.briefing; // a 5th card for the mode
       r.brief = { until: t + len, len };
       return { ...changed, started: true };
     }
