@@ -269,7 +269,8 @@ test('fair start: wisps see the wanderers live during the head start only', () =
 // A started game with the given settings (events and abilities off unless asked for), past the head start.
 function released(patch = {}, opts) {
   const k = setup(opts);
-  k.say(k.host, { t: 'settings', patch: { events: false, abilities: false, ...patch } });
+  // a big area: some tests walk a wisp a few hundred metres, which must not take them out of the zone
+  k.say(k.host, { t: 'settings', patch: { events: false, abilities: false, area: { ...k.r.settings.area, r: 450 }, ...patch } });
   k.say(k.host, { t: 'start' });
   k.run(k.r.brief.len + 1000);
   k.run(k.R.headStart + 1000);
@@ -304,7 +305,7 @@ test('fogfall blurs glimpses; lost signal skips them', () => {
   g.event = { k: 'fog', since: g.clock, until: g.clock + 1e9 };
   walk(k, g.nextPing - g.clock + 1000);
   const ps = pingsFor(k, seeker);
-  assert.ok(ps.length && ps.every(p => p.fog && p.acc === k.R.fogAcc));
+  assert.ok(ps.length && ps.every(p => p.fog && p.acc === G.fogSize(k.r.game, k.R).acc));
   g.event = { k: 'lost', since: g.clock, until: g.clock + 1e9 };
   const before = JSON.stringify(pingsFor(k, seeker)), n = g.glimpses;
   walk(k, g.pingEvery + 1000);
@@ -419,4 +420,32 @@ test('awards, the match summary and rematch votes', () => {
   assert.deepEqual(v, { same: 0, other: 1, lobby: 1, mine: 'lobby' });
   const json = JSON.stringify(G.view(k.r, k.io, k.R, k.r.players[a]));
   for (const id of k.ids) assert.ok(!json.includes(id), 'no secret ids in the results');
+});
+
+test('head start: 2 minutes by default, host sets 1 to 5, and the first glimpse follows it', () => {
+  const k = setup();
+  assert.equal(k.r.settings.headMin, 2);
+  k.say(k.host, { t: 'settings', patch: { headMin: 9 } }); assert.equal(k.r.settings.headMin, 5);
+  k.say(k.host, { t: 'settings', patch: { headMin: 0 } }); assert.equal(k.r.settings.headMin, 1);
+  k.say(k.ids[1], { t: 'settings', patch: { headMin: 4 } }); assert.equal(k.r.settings.headMin, 1, 'only the host changes settings');
+  k.say(k.host, { t: 'settings', patch: { headMin: 3 } });
+  k.say(k.host, { t: 'start' }); k.run(k.R.briefing + 1000);
+  const g = k.r.game;
+  assert.equal(g.headEnd, 3 * k.R.MIN);
+  assert.equal(g.nextPing, 3 * k.R.MIN + k.r.settings.pingMin * k.R.MIN);
+  k.run(3 * k.R.MIN - g.clock - 2000); assert.ok(!g.released);
+  k.run(4000); assert.ok(g.released);
+});
+
+test('play area: campus-sized by default, down to 100 m across, and fog scales with it', () => {
+  const k = setup();
+  assert.equal(k.r.settings.area.r, G.AREA_DAY);
+  assert.equal(G.AREA_DAY * 2, 350);
+  k.say(k.host, { t: 'settings', patch: { area: { ...k.r.settings.area, r: 10 } } }); assert.equal(k.r.settings.area.r, 50);
+  k.say(k.host, { t: 'settings', patch: { night: true } }); assert.equal(k.r.settings.area.r, G.AREA_NIGHT);
+  k.say(k.host, { t: 'settings', patch: { night: false } });
+  k.say(k.host, { t: 'start' }); k.run(k.R.briefing + 1000);
+  const f = G.fogSize(k.r.game, k.R);
+  assert.equal(f.blur, 70); assert.equal(f.acc, 88);
+  assert.ok(k.R.minRadius * 2 <= 80);
 });

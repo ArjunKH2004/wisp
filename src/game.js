@@ -13,19 +13,22 @@ export const MAX_PLAYERS = 15;
 // second way for the wisps to win, and gives them a reason to move.
 export const MODES = ['classic', 'beacons', 'rescue', 'escape'];
 
+// Play-area radius in metres. The default is about the size of a college campus (Marian Engineering College,
+// Trivandrum: about 9.7 ha, the same area as a circle 350 m across); the host can go down to 100 m across.
+export const AREA_DAY = 175, AREA_NIGHT = 150, AREA_MIN = 50;
 export function makeRules(scale = 1) {
   const MIN = 60e3 * scale;
   return {
     MIN, SCALE: scale,
     maxPlayers: MAX_PLAYERS,
-    headStart: 5 * MIN,
+    headStart: 2 * MIN,     // default; the host picks 1 to 5 minutes (settings.headMin)
     noCatchShrink: 7 * MIN,
     catchShrinkPct: 0.20,
     timeShrinkPct: 0.15,
     penaltyPing: MIN / 2,
     offlineAlert: Math.max(3 * MIN, 25e3),
     darkAfter: Math.max(MIN, 15e3),
-    minRadius: 60,
+    minRadius: 40,          // metres: the zone never closes in tighter than 80 m across
     walk: 1.4,
     briefing: Math.max(15e3 * scale, 4e3), // how-to-play cards everyone sees after Start, before roles are drawn
     stillAfter: 3 * MIN,    // a wisp that stays put this long is reported to the wanderers (no location given)
@@ -48,8 +51,8 @@ export function makeRules(scale = 1) {
     eventLead: 0.75 * MIN,  // fog and lost signal start this long before a glimpse, so they cover one
     eventLen: { fog: 1.5 * MIN, lost: 1.5 * MIN, still: 3 * MIN, moon: 0.5 * MIN, echo: MIN },
     echoAge: 2 * MIN,       // an echo is a real glimpse at least this old
-    fogBlur: 120,           // metres: how far a glimpse in the fog can be off
-    fogAcc: 150,            // metres: the uncertainty circle shown for a glimpse in the fog
+    fogBlur: 120,           // metres: how far a glimpse in the fog can be off (at most 40% of the play area's radius)
+    fogAcc: 150,            // metres: the uncertainty circle for a fog glimpse (at most half the play area's radius)
     dirEvery: 4,            // every 4th glimpse gives each wisp's direction instead of a location
     // Wisp abilities: one each, drawn at random.
     charges: { veil: 1, drifter: 2, afterglow: 1, kindle: 2 },
@@ -79,7 +82,7 @@ export function fmt(ms) { const s = Math.max(0, Math.ceil(ms / 1000)); return Ma
 
 /* ---------------- room ---------------- */
 export function defaultSettings() {
-  return { mode: 'classic', seekers: 1, fair: true, night: false, events: true, abilities: true, lenMin: 60, pingMin: 5, area: null, nogo: [], emergency: '112' };
+  return { mode: 'classic', seekers: 1, fair: true, night: false, events: true, abilities: true, lenMin: 60, pingMin: 5, headMin: 2, area: null, nogo: [], emergency: '112' };
 }
 export function newRoom(code, t) {
   return { code, host: null, players: {}, settings: defaultSettings(), state: 'lobby', game: null, sos: null,
@@ -126,9 +129,9 @@ function startGame(r, io, R) {
     const hs = hiders(r).sort(() => Math.random() - 0.5);
     for (let i = 0; i + 1 < hs.length; i += 2) { hs[i].partner = hs[i + 1].id; hs[i + 1].partner = hs[i].id; }
   }
-  const t = io.now();
-  r.game = { id: io.hex(6), startedAt: t, clock: 0, last: t, len: s.lenMin * R.MIN, headEnd: R.headStart, pingEvery: s.pingMin * R.MIN,
-    nextPing: R.headStart + s.pingMin * R.MIN, zone: { ...s.area }, start: { lat: s.area.lat, lng: s.area.lng }, next: null, warnEnd: 0, queue: [], lastTrig: R.headStart,
+  const t = io.now(), head = (s.headMin || R.headStart / R.MIN) * R.MIN;
+  r.game = { id: io.hex(6), startedAt: t, clock: 0, last: t, len: s.lenMin * R.MIN, headEnd: head, pingEvery: s.pingMin * R.MIN,
+    nextPing: head + s.pingMin * R.MIN, zone: { ...s.area }, area: { ...s.area }, start: { lat: s.area.lat, lng: s.area.lng }, next: null, warnEnd: 0, queue: [], lastTrig: head,
     released: false, log: [], catches: [], over: null, endedAt: null };
   r.game.mode = MODES.includes(s.mode) ? s.mode : 'classic'; r.game.rescues = 0; r.game.exit = null;
   r.game.beacons = r.game.mode === 'beacons' ? placeBeacons(r, R) : null;
@@ -192,6 +195,8 @@ function glowSpot(h, at, g, R) {
   return (h.trail || []).slice().reverse().find(p => p.c <= g.clock - R.glowAge && distM(p, at) >= R.glowGap) || null;
 }
 // Send the wanderers a glimpse of every wisp still glowing. `moon`: the moonlight glimpse, which adds headings.
+// Fog scales with the play area, so a small campus game isn't blurred off the map.
+export function fogSize(g, R) { const r0 = (g.area || g.zone).r; return { blur: Math.round(Math.min(R.fogBlur, r0 * 0.4)), acc: Math.round(Math.min(R.fogAcc, r0 * 0.5)) }; }
 function glimpse(r, io, R, t, moon) {
   const g = r.game, fog = g.event && g.event.k === 'fog';
   for (const h of hiders(r)) {
@@ -205,7 +210,7 @@ function glimpse(r, io, R, t, moon) {
       if (s) { p = { ...p, lat: s.lat, lng: s.lng }; io.send(h.id, { t: 'hint', kind: 'ability', text: `Afterglow: the wanderers saw you where you were ${Math.max(1, Math.round((g.clock - s.c) / R.MIN))} min ago.` }); }
       else { h.ability.left++; io.send(h.id, { t: 'hint', kind: 'ability', text: 'Afterglow fizzled: you hadn’t been far enough away long enough. You keep the charge.' }); }
     }
-    if (fog) { const j = randIn(p, R.fogBlur); p = { ...p, lat: j.lat, lng: j.lng, acc: R.fogAcc, fog: true }; }
+    if (fog) { const f = fogSize(g, R), j = randIn(p, f.blur); p = { ...p, lat: j.lat, lng: j.lng, acc: f.acc, fog: true }; }
     if (moon) { const d = heading(h, good, g, R); if (d) p.dir = d; }
     h.ping = p;
   }
@@ -257,8 +262,9 @@ function startEvent(r, io, R, k) {
     else { const p = pool[Math.floor(Math.random() * pool.length)]; g.echo = { lat: p.lat, lng: p.lng, c: p.c }; }
   }
   g.event = { k, since: g.clock, until: g.clock + R.eventLen[k] }; g.lastEvent = k;
-  log(r, `${EVENTS[k]}: ${EVENT_TEXT[k]}`);
-  toAll(r, io, { t: 'hint', kind: 'event', text: `${EVENTS[k]}. ${EVENT_TEXT[k]}` });
+  const txt = k === 'fog' ? EVENT_TEXT.fog.replace('120 m', fogSize(g, R).blur + ' m') : EVENT_TEXT[k];
+  log(r, `${EVENTS[k]}: ${txt}`);
+  toAll(r, io, { t: 'hint', kind: 'event', text: `${EVENTS[k]}. ${txt}` });
 }
 function endEvent(r, io, R, t) {
   const g = r.game, k = g.event.k;
@@ -519,7 +525,7 @@ export function broadcast(r, io, R) { for (const p of all(r)) if (io.isOnline(p.
 export function tvView(r, io, R) {
   const g = r.game, s = r.settings, t = io.now();
   const out = { t: 'tv', serverNow: io.now(), code: r.code, state: r.state, brief: r.brief || null,
-    settings: { mode: s.mode, area: s.area, nogo: s.nogo, lenMin: s.lenMin, pingMin: s.pingMin, night: s.night, seekers: s.seekers, events: s.events, abilities: s.abilities },
+    settings: { mode: s.mode, area: s.area, nogo: s.nogo, lenMin: s.lenMin, pingMin: s.pingMin, headMin: s.headMin, night: s.night, seekers: s.seekers, events: s.events, abilities: s.abilities },
     players: all(r).map(p => ({ name: p.name, role: r.state === 'lobby' ? null : p.role, caught: !!p.caught, quit: !!p.quit,
       online: io.isOnline(p.id), host: p.id === r.host })) };
   if (g) out.game = { id: g.id, clock: g.clock, len: g.len, headEnd: g.headEnd, nextPing: g.nextPing, pingEvery: g.pingEvery,
@@ -590,7 +596,7 @@ export function handle(r, io, R, conn, msg) {
         }
       }
       // A new room starts where the host is: their first location becomes the start point (centre of the first circle).
-      if (isHost && r.state === 'lobby' && !r.settings.area) { r.settings.area = { lat, lng, r: r.settings.night ? 300 : 450 }; return changed; }
+      if (isHost && r.state === 'lobby' && !r.settings.area) { r.settings.area = { lat, lng, r: r.settings.night ? AREA_NIGHT : AREA_DAY }; return changed; }
       // Lobby lists who has location; everything else is sent with the next tick.
       return first ? changed : {};
     }
@@ -609,11 +615,12 @@ export function handle(r, io, R, conn, msg) {
       if ('events' in x) s.events = !!x.events;
       if ('abilities' in x) s.abilities = !!x.abilities;
       if ('mode' in x && MODES.includes(x.mode)) s.mode = x.mode;
-      if ('night' in x) { s.night = !!x.night; s.lenMin = s.night ? 40 : 60; if (s.area) s.area.r = s.night ? 300 : 450; }
+      if ('night' in x) { s.night = !!x.night; s.lenMin = s.night ? 40 : 60; if (s.area) s.area.r = s.night ? AREA_NIGHT : AREA_DAY; }
       if ('lenMin' in x) s.lenMin = Math.max(10, Math.min(180, x.lenMin | 0));
       if ('pingMin' in x) s.pingMin = Math.max(1, Math.min(15, x.pingMin | 0));
+      if ('headMin' in x) s.headMin = Math.max(1, Math.min(5, x.headMin | 0));
       if ('emergency' in x) s.emergency = String(x.emergency).replace(/[^0-9+]/g, '').slice(0, 6) || '112';
-      if ('area' in x && x.area) { const a = x.area; if (isFinite(a.lat) && isFinite(a.lng)) s.area = { lat: +a.lat, lng: +a.lng, r: Math.max(100, Math.min(3000, +a.r || 450)) }; }
+      if ('area' in x && x.area) { const a = x.area; if (isFinite(a.lat) && isFinite(a.lng)) s.area = { lat: +a.lat, lng: +a.lng, r: Math.max(AREA_MIN, Math.min(3000, +a.r || AREA_DAY)) }; }
       if ('nogoAdd' in x && s.nogo.length < 12) { const n = x.nogoAdd; if (n && isFinite(n.lat) && isFinite(n.lng)) s.nogo.push({ id: io.hex(4), lat: +n.lat, lng: +n.lng, r: Math.max(10, Math.min(300, +n.r || 40)) }); }
       if ('nogoRemove' in x) s.nogo = s.nogo.filter(n => n.id !== x.nogoRemove);
       s.seekers = Math.min(s.seekers, Math.max(1, Math.min(3, all(r).length - 2)));

@@ -4,9 +4,10 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
 
 - Rooms for up to 15 players. The server picks 1–3 Wanderers (seekers) at random, with optional fair rotation, and a rematch keeps the same room.
 - Wanderers get a glimpse of where the Wisps were every few minutes, never their live location.
-- **Fair start:** during the 5-minute head start, wisps see the wanderers live on their map, so they can tell nobody leaves the start point early. A wanderer more than 100 m from the start shows in red, with a warning. When the head start ends, the wanderers vanish from the wisps' maps.
+- **Fair start:** during the head start (2 minutes by default; the host can set 1 to 5), wisps see the wanderers live on their map, so they can tell nobody leaves the start point early. A wanderer more than 100 m from the start (40% of the play area's radius in a smaller area) shows in red, with a warning. When the head start ends, the wanderers vanish from the wisps' maps.
 - Wisps (hiders) see each other as live lights on the map. A light goes out when that wisp is caught.
-- A battle-royale zone shrinks after each catch, and after long stretches with no catch.
+- **Play area:** a circle around the start point. It starts 350 m across (300 m in night mode), about the size of a college campus such as Marian Engineering College, Trivandrum (9.7 ha). The host can set anything from 100 m to 3 km across.
+- A battle-royale zone shrinks after each catch, and after long stretches with no catch. It never closes in tighter than 80 m across.
 - Each team has a push-to-talk walkie-talkie. Wisps are caught by scanning their QR code.
 - You can record POV clips during the game. After the game they're put together into a highlight reel.
 - **Big screen:** in the lobby, the host taps **Big screen** to get a shareable link (`/tv?room=CODE`) and a 6-digit password. Open the link on a TV or laptop and type the password. The map of the zone fills the screen, with the clock, which wisps are still glowing and a feed beside it. Full-screen pop-ups mark every catch, zone change, head-start end, quit, SOS and the result. It is made for an audience: everyone moves live on the map (wisps as flames, wanderers as lanterns, an SOS in red), so keep it out of the players' sight. It never gets catch codes, player ids, the SOS link or the safety log. Five wrong passwords throw the password away, and **New password** unlinks any screen already showing the room. When everyone has left, or nobody has been connected for a minute, the screen shows **Room closed**, and it picks the game up again if players come back.
@@ -18,7 +19,7 @@ Real-world hide and seek after dark, built around the will-o'-the-wisp: Wisps ar
   - Wanderers see beacons and the exit too, so they know where to wait. Lighting, relighting and the exit opening are announced to everyone.
   - **Last wisp standing (Classic):** when one wisp is left glowing, the endgame starts. Everyone is told who it is. That wisp gets one quiet minute with no glimpse to slip away; after that the wanderers get a glimpse every 2 minutes (or more often, if the room's setting is shorter). Phones and the big screen show it.
 - **Events** (host switch in the lobby, on by default): now and then the server changes the conditions for a while. One at a time, never the same twice in a row, none in the first 10 minutes, at least 6 minutes apart. Every event is announced when it starts and when it ends.
-  - **Fogfall** (90 s): it starts just before a glimpse, which comes out blurred: each spot can be up to 120 m off, with a 150 m circle.
+  - **Fogfall** (90 s): it starts just before a glimpse, which comes out blurred: each spot can be up to 120 m off, with a 150 m circle (in a smaller area, at most 40% and 50% of its radius).
   - **Lost signal** (90 s): it covers a glimpse, which doesn't come at all.
   - **Moonlight:** 30 s after it's announced, the wanderers get an extra glimpse of every wisp, with the way each one is heading. Wisps are warned too.
   - **Echo:** the wanderers get one old glimpse of a wisp (at least 2 minutes out of date, from the server's private trail), marked as an echo with its age. It disappears at the next glimpse.

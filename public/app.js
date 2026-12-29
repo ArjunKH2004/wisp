@@ -5,6 +5,12 @@ const $ = s => document.querySelector(s);
 const app = $('#app');
 const FX = window.PIXFX; // pixel effects (pixfx.js)
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => '&#' + c.charCodeAt(0) + ';');
+// Play-area sizes (radius, metres), the same as the server's: the default fits a college campus, about 350 m across.
+const AREA_DAY = 175, AREA_NIGHT = 150;
+const headMin = () => (S && S.settings && S.settings.headMin) || 2;
+const headText = () => headMin() === 1 ? '1 minute' : headMin() + ' minutes';
+// how far a wanderer can stray from the start during the head start before the wisps see a warning
+const farStart = () => Math.min(100, Math.round(((S && S.settings.area) || { r: AREA_DAY }).r * 0.4));
 const fmt = ms => { const s = Math.max(0, Math.ceil(ms / 1000)); return Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0'); };
 const LS = {
   get(k, d) { try { const v = JSON.parse(localStorage.getItem('hs:' + k)); return v ?? d; } catch (e) { return d; } },
@@ -346,7 +352,7 @@ function buildLobby() {
   map.on('click', e => {
     if (!S || !isHost()) return;
     const ll = { lat: e.lngLat.lat, lng: e.lngLat.lng };
-    if (lob.mode === 'centre') { send({ t: 'settings', patch: { area: { ...ll, r: S.settings.area ? S.settings.area.r : (S.settings.night ? 300 : 450) } } }); lob.mode = null; lob.fitted = false; }
+    if (lob.mode === 'centre') { send({ t: 'settings', patch: { area: { ...ll, r: S.settings.area ? S.settings.area.r : (S.settings.night ? AREA_NIGHT : AREA_DAY) } } }); lob.mode = null; lob.fitted = false; }
     else if (lob.mode === 'nogo') { send({ t: 'settings', patch: { nogoAdd: { ...ll, r: lob.nogoR } } }); lob.mode = null; }
     lob.setKey = ''; updateLobby();
   });
@@ -415,13 +421,13 @@ function updateLobby() {
     $('#areactl').innerHTML = host ? `
       <div class="two"><button id="useme" ${myLoc ? '' : 'disabled'}>Start from my location</button><button id="tapc" aria-pressed="${lob.mode === 'centre'}">${lob.mode === 'centre' ? 'Tap the map…' : 'Move Start Point'}</button></div>
       <p class="help c">The start point is the centre of the play area. Everyone meets there: wisps drift away from it, and wanderers wait there during the head start.</p>
-      ${a ? `<label class="help" for="rad">Play area: ${Math.round(a.r * 2)} m across</label><input id="rad" type="range" min="100" max="1500" step="25" value="${a.r}">` : '<p class="help c">Set the start point first. It’s set to your location once your phone finds it.</p>'}
+      ${a ? `<label class="help" for="rad">Play area: ${Math.round(a.r * 2)} m across</label><input id="rad" type="range" min="50" max="1500" step="25" value="${a.r}">` : '<p class="help c">Set the start point first. It’s set to your location once your phone finds it.</p>'}
       <div class="two ng"><button id="addng" aria-pressed="${lob.mode === 'nogo'}">${lob.mode === 'nogo' ? 'Tap the map…' : 'Add a no-go area'}</button><div class="sz"><label class="help" for="ngr">size: ${lob.nogoR * 2}m</label><input id="ngr" type="range" min="10" max="150" step="5" value="${lob.nogoR}"></div></div>
       ${s.nogo.length ? `<div class="nglist">${s.nogo.map((n, i) => `<button class="ghost" data-ng="${esc(n.id)}">Remove no-go ${i + 1}</button>`).join('')}</div>` : '<p class="help c">Mark roads, water, private land or anywhere unsafe as no-go areas.</p>'}`
       : `<p class="help c">${a ? `Meet at the start point on the map. Play area ${Math.round(a.r * 2)} m across, ${s.nogo.length} no-go area${s.nogo.length === 1 ? '' : 's'}. The host sets this.` : 'Waiting for the host to set the start point.'}</p>`;
     fillRanges();
     if (host) {
-      const um = $('#useme'); if (um) um.onclick = () => { send({ t: 'settings', patch: { area: { lat: myLoc.lat, lng: myLoc.lng, r: s.area ? s.area.r : (s.night ? 300 : 450) } } }); lob.fitted = false; };
+      const um = $('#useme'); if (um) um.onclick = () => { send({ t: 'settings', patch: { area: { lat: myLoc.lat, lng: myLoc.lng, r: s.area ? s.area.r : (s.night ? AREA_NIGHT : AREA_DAY) } } }); lob.fitted = false; };
       $('#tapc').onclick = () => { lob.mode = lob.mode === 'centre' ? null : 'centre'; lob.setKey = ''; updateLobby(); };
       $('#addng').onclick = () => { lob.mode = lob.mode === 'nogo' ? null : 'nogo'; lob.setKey = ''; updateLobby(); };
       $('#ngr').oninput = e => { fillRanges(); $('label[for=ngr]').textContent = `size: ${e.target.value * 2}m`; };
@@ -443,10 +449,11 @@ function updateLobby() {
       <div class="r"><span>Night Mode</span><span class="seg"><button id="nOff" aria-pressed="${!s.night}">Off</button><button id="nOn" aria-pressed="${s.night}">On</button></span></div>
       <div class="r"><span>Game Length</span><span class="step"><button id="lm" aria-label="Shorter">−</button><b>${s.lenMin}</b><button id="lp" aria-label="Longer">+</button></span></div>
       <div class="r"><span>Ping every (min)</span><span class="step"><button id="pm" aria-label="More often">−</button><b>${s.pingMin}</b><button id="pp" aria-label="Less often">+</button></span></div>
+      <div class="r"><span>Head start (min)</span><span class="step"><button id="hm" aria-label="Shorter head start">−</button><b>${headMin()}</b><button id="hp" aria-label="Longer head start">+</button></span></div>
       <div class="r"><label for="em">Emergency Number</label><input id="em" class="w-num" type="tel" value="${esc(s.emergency)}"></div>
       <p class="help">${s.events ? 'Events: now and then fog, moonlight, a lost signal and more change the rules for a minute or two.' : 'Events are off.'} ${s.abilities ? 'Abilities: each wisp gets one trick, drawn at random.' : 'Abilities are off.'}</p>
       ${s.night ? '<p class="help note">Night mode: wisps are paired up and should stay together. Pick a well-lit area.</p>' : ''}`
-      : `<p class="help"><b>${MODES[mode].name} mode.</b> ${esc(MODES[mode].goal)}</p><p class="help">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ping every ${s.pingMin} min${s.events ? ' · events on' : ''}${s.abilities ? ' · wisp abilities' : ''}${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
+      : `<p class="help"><b>${MODES[mode].name} mode.</b> ${esc(MODES[mode].goal)}</p><p class="help">${s.seekers} wanderer${s.seekers > 1 ? 's' : ''} (${s.fair ? 'fair rotation' : 'pure random'}) · ${s.lenMin} min game · ${headMin()} min head start · ping every ${s.pingMin} min${s.events ? ' · events on' : ''}${s.abilities ? ' · wisp abilities' : ''}${s.night ? ' · night mode, wisps in pairs' : ''} · emergency number ${esc(s.emergency)}</p>`;
     if (host) {
       const P = patch => send({ t: 'settings', patch });
       $('#skm').onclick = () => P({ seekers: s.seekers - 1 }); $('#skp').onclick = () => P({ seekers: s.seekers + 1 });
@@ -457,6 +464,7 @@ function updateLobby() {
       $('#nOff').onclick = () => P({ night: false }); $('#nOn').onclick = () => P({ night: true });
       $('#lm').onclick = () => P({ lenMin: s.lenMin - 5 }); $('#lp').onclick = () => P({ lenMin: s.lenMin + 5 });
       $('#pm').onclick = () => P({ pingMin: s.pingMin - 1 }); $('#pp').onclick = () => P({ pingMin: s.pingMin + 1 });
+      $('#hm').onclick = () => P({ headMin: headMin() - 1 }); $('#hp').onclick = () => P({ headMin: headMin() + 1 });
       $('#em').onchange = e => P({ emergency: e.target.value });
     }
     // start
@@ -491,7 +499,7 @@ function showDraw(names) {
     const role = S && S.you.role;
     el.textContent = 'Wanderers: ' + names.join(', ');
     $('#dres').innerHTML = `<div class="badge ${role === 'seeker' ? 'seeker' : 'hider'}">You're a ${role === 'seeker' ? 'Wanderer' : 'Wisp'}</div>
-      <p class="dim">${role === 'seeker' ? 'Wait at the start point ★. The wisps have a 5 minute head start, and your first glimpse of where they are comes after that. During the head start the wisps can see where you are.' : `Leave the start point ★. You have 5 minutes to vanish.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Until the head start ends you can see the wanderers live, so you know they’re waiting at the start. After that, they can’t see you and you can’t see them.`}</p>
+      <p class="dim">${role === 'seeker' ? `Wait at the start point ★. The wisps have a ${headText()} head start, and your first glimpse of where they are comes after that. During the head start the wisps can see where you are.` : `Leave the start point ★. You have ${headText()} to vanish.${S && S.you.partner ? ` Night mode: stay with your partner, ${esc(S.you.partner)}.` : ''} Until the head start ends you can see the wanderers live, so you know they’re waiting at the start. After that, they can’t see you and you can’t see them.`}</p>
       ${role === 'hider' && S && S.you.ability ? `<p class="small">Your ability: <b class="note">${ABILITY[S.you.ability.k].name}</b>. ${ABILITY[S.you.ability.k].text} Use it from the game screen once the head start is over.</p>` : ''}
       <button class="go" id="dgo">${role === 'seeker' ? 'Ready' : 'Drift away'}</button>`;
     $('#dgo').onclick = closeModal;
@@ -566,7 +574,7 @@ function updateGame() {
     else if (role === 'spectator' && g.mode === 'rescue' && you.role === 'hider' && !you.quit) b = '<div class="banner y">You’ve been caught. Find a wisp still glowing: they can relight you by scanning your code.</div>';
     else if (role === 'spectator') b = you.quit ? '<div class="banner y">You quit this round. You’re spectating, and SOS still works.</div>' : '<div class="banner y">You’ve been caught. Spectating: wisp lights and wisp chat are off.</div>';
     else if (role === 'seeker' && c < g.headEnd) b = `<div class="banner">Wait at the start point ★. The wisps can see you until the head start ends · ${fmt(g.headEnd - c)}</div>`;
-    else if (role === 'hider' && c < g.headEnd) { const away = (S.positions || []).filter(p => p.kind === 'seeker' && p.away > 100); b = away.length ? `<div class="banner y">${esc(away.map(p => p.name).join(' and '))} ${away.length > 1 ? 'are' : 'is'} ${away.length > 1 ? 'away from' : Math.round(away[0].away) + ' m from'} the start point ★ during the head start.</div>` : `<div class="banner">Head start: you can see the wanderers waiting at the start ★ for another ${fmt(g.headEnd - c)}. Then they vanish from your map.</div>`; }
+    else if (role === 'hider' && c < g.headEnd) { const away = (S.positions || []).filter(p => p.kind === 'seeker' && p.away > farStart()); b = away.length ? `<div class="banner y">${esc(away.map(p => p.name).join(' and '))} ${away.length > 1 ? 'are' : 'is'} ${away.length > 1 ? 'away from' : Math.round(away[0].away) + ' m from'} the start point ★ during the head start.</div>` : `<div class="banner">Head start: you can see the wanderers waiting at the start ★ for another ${fmt(g.headEnd - c)}. Then they vanish from your map.</div>`; }
     else if (role === 'hider' && g.final && c < g.final.quietEnd) b = `<div class="banner">You’re the last wisp. Nothing gives you away for ${fmt(g.final.quietEnd - c)}: move!</div>`;
     else if (role === 'seeker' && g.final) b = `<div class="banner y">Last wisp standing: ${esc(g.final.name)}. ${c < g.final.quietEnd ? `First glimpse in ${fmt(g.nextPing - c)}` : `A glimpse every ${fmt(g.pingEvery)}`} · ${fmt(g.len - c)} left</div>`;
     else if (role === 'hider' && !inZone) b = '<div class="banner">You’re outside the zone. Wanderers get your location every 30 s.</div>';
@@ -601,7 +609,7 @@ function updateGame() {
   for (const p of S.positions || []) {
     if (p.id === you.id) continue;
     if (p.kind === 'hider') mark(map, 'h' + p.id, p, lb(p.name + (p.quit ? ' · quit' : p.caught ? ' · caught' : p.dark ? ' · no signal' : '') + (p.partner ? ' · partner' : ''), p.caught || p.dark ? 'dim' : 'wisp') + `<div class="dot ${p.caught ? 'caughtd' : 'light' + (p.dark ? ' dark' : '')}"></div>`, keep);
-    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : role === 'hider' && p.away > 100 ? ` · ${p.away} m from start` : ''), role === 'hider' && p.away > 100 ? 'danger' : 'wander') + '<div class="tri"></div>', keep);
+    else mark(map, 's' + p.id, p, lb(p.name + (p.dark ? ' · no signal' : role === 'hider' && p.away > farStart() ? ` · ${p.away} m from start` : ''), role === 'hider' && p.away > farStart() ? 'danger' : 'wander') + '<div class="tri"></div>', keep);
   }
   // Glimpses fade as they age (bright, then see-through, then faint), with a circle for how sure each one is.
   const unc = [];
